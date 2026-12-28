@@ -94,12 +94,14 @@ The Save action displayed its success message. The extension's download event di
 file selection for Open was blocked by the extension's file-URL permission. The actual `importFile()` handler and
 JSON round-trip are covered by Node tests, but the native browser file-picker round-trip is not verified.
 
-## Hardware verification still needed
+## Hardware verification
 
-The user confirmed device application of the native label change. LED colour selection still needs device
-verification: choose a palette colour, send/apply, check the LED ring, save/reload/read, then test Auto and Off.
+The tester confirmed that both custom labels and selected LED colours were applied on the physical HX Effects.
+The offline and browser checks above cover the data path and UI; this hardware report confirms visible application.
+It does not claim that every palette choice or the additional cases below were individually tested on hardware.
 
-Back up first; use a designated test slot. No firmware rebuild is needed for these editor changes.
+Additional hardware coverage can use a designated test slot with a backup. No firmware rebuild is needed for
+these editor changes.
 
 1. Read a preset saved with a known Customize name and compare its raw FS entries before and after an unchanged
    editor round-trip; confirm all fields that affect the actual displayed name.

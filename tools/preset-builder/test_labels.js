@@ -1,0 +1,186 @@
+// Offline regression checks: node tools/preset-builder/test_labels.js
+// Synthetic preset data only; no firmware, hardware, npm packages or USB writes.
+"use strict";
+const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
+const P = require("./preset-core.js");
+const text = x => new TextDecoder().decode(x).replace(/\0[\s\S]*$/, "");
+const raw = s => new P.Raw(new TextEncoder().encode(s + "\0"));
+function basePreset() {
+  const block = () => P.M([19, 8], [20, null]);
+  const blocks = Array.from({ length: 23 }, block);
+  blocks[11] = P.M([19, 0], [20, P.M([18, false], [15, P.M([13, 1], [7, P.M([4, [P.F(.5), P.F(.5), false]])])])]);
+  blocks[21] = P.M([19, 0], [20, P.M([18, false], [17, P.M([13, 10], [7, P.M([4, [P.F(0), P.F(.5), P.F(0), P.F(.5), false, P.F(0)]])])])]);
+  const snaps = Array.from({ length: 4 }, (_, k) => P.M([0, true],
+    [1, Array.from({ length: 12 }, () => [14, false, Array(7).fill(0)])],
+    [2, Array.from({ length: 64 }, () => [false, 64, null])],
+    [3, Array.from({ length: 23 }, () => [null, true])], [4, raw("SNAPSHOT " + (k + 1))]));
+  const body = P.M([0, P.M([21, 0], [22, blocks])],
+    [2, P.M([0, Array(14).fill(0)], [1, Array.from({ length: 14 }, () => Array(7).fill(0))])],
+    [3, P.M([8, Array(6).fill(null)])], [4, Array(11).fill(null)],
+    [10, P.M([6, 0], [8, 0], [10, snaps], [13, Array(23).fill(true)])]);
+  return Uint8Array.from([...P.encode(raw("l6-helix")), ...P.encode(new Uint8Array(48)), ...P.encode(body)]);
+}
+function editor() {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  let code = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).find(s => s.includes("function buildSpec()"));
+  // Do not start DOM rendering or load external scripts in this unit test.
+  code = code.slice(0, code.lastIndexOf("(async () => {"));
+  const context = { console, TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, DataView, Map, Set, URL, URLSearchParams,
+    location: { pathname: "/tools/preset-builder/" },
+    document: { getElementById: () => ({}), addEventListener() {} },
+    localStorage: { getItem: () => null, setItem() {} }, setTimeout: () => 0, clearTimeout() {},
+    confirm: () => true, PRESET: P, assert, basePreset, text };
+  context.window = context; vm.createContext(context);
+  for (const name of ["fw-catalog.js", "real-names.js", "fair-costs.js"])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, name), "utf8"), context);
+  vm.runInContext(code, context);
+  vm.runInContext(`setCatalog(expandCatalog(window.FW_CATALOG)); setModels(state.build); render = () => save(); toast = () => {};`, context);
+  return context;
+}
+const ctx = editor();
+let count = 0;
+function check(name, code) { vm.runInContext("{\n" + code + "\n}", ctx); count++; console.log("ok  " + name); }
+check("automatic names follow Real names; explicit labels survive both settings", `
+  const drive = byFw.HD2_DistScream808Mono;
+  state.rows[0][0] = newBlock(drive); assignFs(state.rows[0][0], 1);
+  assert.equal(buildSpec().spec.blocks[0].label, 'Ibanez TS808');
+  setFsLabel(1, 'Main Drive');
+  ui.realNames = false; setModels(state.build);
+  let spec = buildSpec().spec, blob = PRESET.build(basePreset(), spec, fwTable());
+  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][11][5]), 'Main Drive');
+  setFsLabel(1, ''); spec = buildSpec().spec;
+  blob = PRESET.build(basePreset(), spec, fwTable());
+  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][11][5]), 'Scream 808');
+  ui.realNames = true; setModels(state.build);
+`);
+check("shared FS applies one label to blocks and knob controllers", `
+  state.rows[0][1] = newBlock(byFw.HD2_DistRegalBassDIMono); assignFs(state.rows[0][1], 1);
+  const b = state.rows[0][0], sid = byId[b.model].params[0].symbolicID;
+  b.ctl = { [sid]: {src: 'fs1', min: 0, max: 1} };
+  setFsLabel(1, 'Twin + Drive');
+  const out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body;
+  assert.equal(out[3][8][0].length, 3);
+  assert.ok(out[3][8][0].every(e => text(e[11][5]) === 'Twin + Drive'));
+  assert.equal(fsLabelValue(1), 'Twin + Drive');
+`);
+check("JSON round-trip and legacy JSON preserve custom/automatic modes", `
+  const saved = JSON.parse(JSON.stringify(state));
+  assert.ok(adoptState(saved)); assert.equal(fsLabelValue(1), 'Twin + Drive');
+  setFsLabel(1, ''); assert.ok(adoptState(JSON.parse(JSON.stringify(state))));
+  assert.equal(fsLabelValue(1), ''); assert.ok(Object.hasOwn(state.fsLabels, 1));
+  delete saved.fsLabels; assert.ok(adoptState(saved)); assert.equal(fsLabelValue(1), '');
+`);
+check("read/build preserves different imported assignment names and Customize metadata", `
+  state.rows[0][0].fsEntry = {label:'Drive original', custom:'Custom strip', 12:true, 13:true, 15:false, 16:2};
+  state.rows[0][1].fsEntry = {label:'Twin Clean', custom:'', 12:false, 13:false, 15:true, 16:0};
+  state.rows[0][0].ctl[Object.keys(state.rows[0][0].ctl)[0]].fsEntry = {label:'Drive knob', custom:''};
+  const first = PRESET.build(basePreset(), buildSpec().spec, fwTable());
+  const before = PRESET.parse(first).body[3][8];
+  loadFromBlob(first);
+  const second = PRESET.build(basePreset(), buildSpec().spec, fwTable());
+  assert.deepEqual(PRESET.parse(second).body[3][8], before);
+  assert.equal(fsLabelValue(1), 'Custom strip');
+`);
+check("explicit edit replaces all imported names; clearing restores automatic names", `
+  setFsLabel(1, 'Shared name');
+  let out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body[3][8][0];
+  assert.ok(out.every(e => text(e[11][5]) === 'Shared name'));
+  assert.equal(text(out.find(e => e[16] === 2)[14]), 'Shared name');
+  setFsLabel(1, '');
+  out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body[3][8][0];
+  assert.ok(out.every(e => text(e[14]) === ''));
+  assert.ok(out.some(e => text(e[11][5]) === 'NAM A2 Lite'));
+`);
+check("FS reassignment adopts target; last unassignment removes orphan label", `
+  setFsLabel(1, 'Old group'); setFsLabel(2, 'Target');
+  // A switch without assignments must not retain a latent name.
+  assert.equal(state.fsLabels[2], undefined);
+  const b = state.rows[0][1]; assignFs(b, 2); setFsLabel(2, 'Target');
+  assignFs(state.rows[0][0], 2);
+  assert.equal(state.rows[0][0].fsEntry, undefined);
+  assert.equal(fsLabelValue(2), 'Target');
+  // Knob controller keeps FS1 alive until it too is removed.
+  assert.equal(fsLabelValue(1), 'Old group');
+  state.rows[0][0].ctl = {}; pruneFsLabels();
+  assert.equal(state.fsLabels[1], undefined);
+`);
+check("move retains FS name; paste omits source switch name", `
+  state.sel = {row:0,slot:0}; moveBlock(0,0,1,2);
+  assert.equal(fsLabelValue(2), 'Target');
+  state.sel = {row:1,slot:2}; copySelected();
+  state.sel = {row:0,slot:3}; pasteHere();
+  assert.equal(state.rows[0][3].fs, undefined);
+  assert.equal(state.rows[0][3].fsEntry, undefined);
+  removeSelected();
+  state.sel = {row:1,slot:2}; removeSelected();
+  assert.equal(fsLabelValue(2), 'Target'); // Other block still uses FS2.
+  state.sel = {row:0,slot:1}; removeSelected();
+  assert.equal(state.fsLabels[2], undefined);
+`);
+check("control characters stripped; Unicode and JSON survive encoding without truncation", `
+  const b = newBlock(byFw.HD2_DistRegalBassDIMono); state.rows[0][0] = b; assignFs(b, 1);
+  setFsLabel(1, '  Twin\\0\\n 클린 🎸  ');
+  assert.equal(fsLabelValue(1), 'Twin 클린 🎸');
+  const blob = PRESET.build(basePreset(), buildSpec().spec, fwTable());
+  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][11][5]), 'Twin 클린 🎸');
+  loadFromBlob(blob); assert.equal(fsLabelValue(1), 'Twin 클린 🎸');
+`);
+check("Clear blocks and Clear preset remove names", `
+  clearBlocks(); assert.equal(Object.keys(state.fsLabels).length, 0);
+  emptyEditor(); assert.equal(Object.keys(state.fsLabels).length, 0);
+`);
+check("imported default names still follow Real names after reading", `
+  ui.realNames = true; setModels(state.build);
+  state.rows[0][0] = newBlock(byFw.HD2_DistScream808Mono); assignFs(state.rows[0][0], 1);
+  loadFromBlob(PRESET.build(basePreset(), buildSpec().spec, fwTable()));
+  assert.equal(fsLabelValue(1), ''); assert.ok(state.rows[0][0].fsEntry.auto);
+  ui.realNames = false; setModels(state.build);
+  const out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body;
+  assert.equal(text(out[3][8][0][0][11][5]), 'Scream 808');
+`);
+check("Command Center labels survive read/build and are reset with the preset", `
+  emptyEditor();
+  state.cmds = [{src:6, type:15, vals:Array.from({length:4},()=>[0,0,3,3,0,0,0]),
+    fsEntry:{label:'My snapshot', custom:'Clean scene', 12:true, 13:false, 15:false, 16:0}}];
+  const first = PRESET.build(basePreset(), buildSpec().spec, fwTable()); loadFromBlob(first);
+  const rebuilt = PRESET.build(basePreset(), buildSpec().spec, fwTable());
+  assert.deepEqual(PRESET.parse(rebuilt).body[3][8], PRESET.parse(first).body[3][8]);
+  emptyEditor();
+`);
+check("renaming changes only the footswitch section, not models, routing, knobs or snapshots", `
+  state.rows[0][0] = newBlock(byFw.HD2_DistRegalBassDIMono); assignFs(state.rows[0][0],1);
+  const before = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body;
+  setFsLabel(1, 'Twin Clean');
+  const after = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body;
+  delete before[3][8]; delete after[3][8]; assert.deepEqual(after,before);
+  emptyEditor();
+`);
+// Exercise the exact Live Edit signature/model used in production, without opening USB.
+const live = fs.readFileSync(path.join(__dirname, "live.js"), "utf8");
+vm.runInContext(live.slice(live.indexOf("  function model() {"), live.indexOf("  // the model of a preset blob")), ctx);
+check("Live Edit signature detects label changes and Real names automatic changes", `
+  ui.realNames = true; setModels(state.build);
+  state.rows[0][0] = newBlock(byFw.HD2_DistScream808Mono); assignFs(state.rows[0][0], 1);
+  const before = model(); setFsLabel(1, 'Solo');
+  assert.notEqual(model().sigs['footswitch labels'], before.sigs['footswitch labels']);
+  setFsLabel(1, ''); const auto = model(); ui.realNames = false; setModels(state.build);
+  assert.notEqual(model().sigs['footswitch labels'], auto.sigs['footswitch labels']);
+`);
+vm.runInContext(`var L = {on:true,ready:true,applying:false,following:false,editSeq:0,pending:new Map(),base:model()};
+  var log = () => {}, bar = () => {};`, ctx);
+vm.runInContext(live.slice(live.indexOf("  function onEdit() {"), live.indexOf("  async function flush(")), ctx);
+check("Live Edit marks a label edit as structural and queues no live knob writes", `
+  setFsLabel(1,'New live label'); onEdit();
+  assert.equal(L.structural,true); assert.equal(L.why,'footswitch labels changed');
+  assert.equal(L.pending.size,0);
+`);
+vm.runInContext(`(async () => {
+  const json = JSON.stringify({format:FILE_FORMAT,version:1,state});
+  emptyEditor();
+  await importFile({name:'labels.json',text:async()=>json});
+  assert.equal(fsLabelValue(1),'New live label');
+  assert.equal(state.rows[0][0].fs,1);
+})()`, ctx).then(() => {
+  count++; console.log('ok  actual Open-file handler restores labels from JSON text');
+  console.log('ALL OK: ' + count + ' label regression checks');
+}).catch(e => { console.error(e); process.exitCode = 1; });

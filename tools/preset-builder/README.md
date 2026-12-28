@@ -107,6 +107,12 @@ while the block is on and dim while it is off. Everything below travels both way
   examples, such as switches 1-4 for four snapshots with 5 and 6 left for effects. A switch with a command can't also
   hold a block. Footswitch commands work in Stomp mode; for FS1 and FS4, set Stomp Mode Switches to 6 Swtch.
 - **Footswitch** and **MIDI CC** for a block's on/off, in its On/off by row (several blocks may share a footswitch).
+- **FS Label** appears below that row when a block has a footswitch. Type the name for the unit's scribble strip;
+  all blocks and knob controllers on that FS share an edited name. Leave it empty to use automatic model/knob names
+  (including Real names). Imported assignment labels and the switch entry's saved text/options are retained until
+  that FS is explicitly renamed or cleared. Save/Open JSON keeps both modes. Label edits need **Apply to unit** in
+  Live edit. See [the implementation and verification notes](../../docs/footswitch-labels.md) for offline checks and
+  hardware checks still needed; the unit's character/length limits and Customize behaviour have not been measured.
 - **Knob controllers**: under each knob, Fixed, Per snapshot (a value per snapshot: set it with the knob in each
   snapshot), EXP 1/2, FS1–6 (switches between Min and Max) or MIDI CC (with Min and Max).
 - **IR blocks** list the IRs on the unit by name (read over USB).
@@ -140,3 +146,9 @@ running on the unit, and from then on sends every knob move and block on/off to 
 Values are compared as float32, as the unit stores them, so a preset read back matches the editor that built it.
 Tested on an HX Effects (full build): knobs, on/off, Save to slot, Apply after adding a block, and following the unit,
 over sessions of several minutes.
+
+FS Label offline regression checks (Node only, no firmware file or device):
+
+```bash
+node tools/preset-builder/test_labels.js
+```

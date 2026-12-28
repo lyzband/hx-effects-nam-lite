@@ -6,6 +6,8 @@ Work based on main `802435f`, on branch `feat/footswitch-labels`.
 
 - Select FS1–FS6 in a block's existing On/off by row; FS Label appears directly below it.
 - A nonempty edited name applies to every block/knob assignment on that switch. It is independent of Real names.
+- Signal-chain blocks display the FS label while one is set, updating together as it is typed; otherwise they show
+  their model names. The block editor heading and chain tooltip still identify the underlying model.
 - Clearing the field explicitly restores automatic model/knob names. Real names continues to choose the model's
   automatic name. NUL and other ASCII control characters are removed; leading/trailing whitespace is trimmed.
 - An imported switch may contain different assignment labels. Those are retained separately until the user edits

@@ -1044,6 +1044,7 @@ function junction(kind, grid, bPath) {
 function renderSlot(b, r, s) {
   const sel = !state.sel.flow && state.sel.row === r && state.sel.slot === s;
   const m = b && byId[b.model];
+  const name = m && ((b.fs && fsLabelValue(b.fs)) || m.name);
   const taken = !m && !!state.rows[1 - r][s];       // the place is used by the other path
   // an empty place shows once, on path A as on the unit; its path B spot appears only while a block is dragged
   const spare = !m && !taken && r === 1;
@@ -1057,7 +1058,7 @@ function renderSlot(b, r, s) {
       : spare ? `Drop here to put the block on path B at place ${s + 1}`
       : full ? `Empty: the preset has ${BLOCK_LIMIT} blocks, the most for both paths together; you can still drag a block here`
       : "Empty: pick a model to put here",
-    "aria-label": `${r ? "Path B" : "Path A"} slot ${s + 1}: ${m ? m.name + (b.enabled ? "" : ", bypassed") : taken ? "used on the other path" : full ? "empty, preset full" : "empty"}`,
+    "aria-label": `${r ? "Path B" : "Path A"} slot ${s + 1}: ${m ? name + (b.enabled ? "" : ", bypassed") : taken ? "used on the other path" : full ? "empty, preset full" : "empty"}`,
     "aria-hidden": taken || spare ? "true" : null, tabindex: taken || spare ? "-1" : null,
     "aria-pressed": sel ? "true" : "false",
     draggable: m ? "true" : "false",
@@ -1079,7 +1080,20 @@ function renderSlot(b, r, s) {
     el("span", { class: "tile" }, icon(m.group),
       b.stereo ? el("span", { class: "stereo" }, "ST") : null,
       b.fs ? el("span", { class: "fs" }, `FS${b.fs}`) : null),
-    el("span", { class: "nm" }, m.name));
+    el("span", { class: "nm" }, name));
+}
+
+// Update shared chain captions while typing, without replacing the focused input
+// (which must keep a trailing space while the next word is being entered).
+function refreshFsChainLabels(f) {
+  state.rows.forEach((row, r) => row.forEach((b, s) => {
+    if (!b || b.fs !== f) return;
+    const cell = document.getElementById(`slot-${r}-${s}`);
+    if (!cell) return;
+    const name = fsLabelValue(f) || byId[b.model].name;
+    cell.querySelector(".nm").textContent = name;
+    cell.setAttribute("aria-label", `${r ? "Path B" : "Path A"} slot ${s + 1}: ${name}${b.enabled ? "" : ", bypassed"}`);
+  }));
 }
 
 function renderBrowser() {
@@ -1186,7 +1200,7 @@ function renderEditor() {
   if (b.fs) panel.append(el("div", { class: "fs-label" },
     el("label", { for: "fsLabel" }, "FS Label"),
     el("input", { id: "fsLabel", type: "text", value: fsLabelValue(b.fs), placeholder: m.name.slice(0, 16),
-      "aria-describedby": "fsLabelHint", oninput: e => setFsLabel(b.fs, e.target.value),
+      "aria-describedby": "fsLabelHint", oninput: e => { setFsLabel(b.fs, e.target.value); refreshFsChainLabels(b.fs); },
       onchange: e => { setFsLabel(b.fs, e.target.value); render(); } }),
     el("span", { id: "fsLabelHint", class: "hint" },
       `FS${b.fs} scribble strip. Shared by all blocks and controls on this switch. Leave blank for automatic names.`)));

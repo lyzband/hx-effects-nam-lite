@@ -293,7 +293,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/spark-md5/3.0.2/spark-md5.min.js"></script>
 <!-- ?v=: change it whenever these files change, so a browser never runs an old copy beside a new page -->
-<script src="preset-core.js?v=20261221a"></script>
+<script src="preset-core.js?v=20261228b"></script>
 <script src="fw-reader.js?v=20261122b"></script>
 <script src="fw-catalog.js?v=20261214a"></script>
 <script src="real-names.js?v=20261127a"></script>
@@ -615,8 +615,12 @@ function save() {
 const cleanFsLabel = text => String(text).replace(/[\x00-\x1f\x7f]/g, "").trim();
 const presetText = x => (x instanceof Uint8Array ? new TextDecoder().decode(x) : String(x ?? "")).replace(/\0[\s\S]*$/, "");
 function readFsEntry(e, defaults = []) {
-  const saved = { label: presetText(e[11][5]), custom: presetText(e[14]) };
-  saved.auto = !saved.custom && defaults.includes(saved.label);
+  const saved = { label: presetText(e[11][5]), custom: presetText(e[14]), native: true,
+    led: e[11][6], enabled: e[11][7] };
+  saved.auto = !e[13];
+  if (!e[13] && !saved.custom && defaults.length && !defaults.includes(saved.label)) {
+    saved.native = false; saved.auto = false; // Presets sent by the earlier label implementation.
+  }
   for (const k of [12, 13, 15, 16]) if (typeof e[k] === "boolean" || typeof e[k] === "number") saved[k] = e[k];
   return saved;
 }
@@ -635,7 +639,7 @@ function pruneFsLabels() {
 }
 function fsLabelValue(f) {
   if (Object.prototype.hasOwnProperty.call(state.fsLabels || {}, f)) return state.fsLabels[f];
-  const saved = fsAssignments(f).find(e => e && !e.auto);
+  const saved = fsAssignments(f).find(e => e && (e.native ? e[13] && e.custom : !e.auto));
   return saved ? saved.custom || saved.label : "";
 }
 function blockDisplayName(b) {
@@ -1811,6 +1815,7 @@ function hlxType(m) {
 }
 function buildHlx() {
   const t = hlxFrame(state.name || "New Preset"), dsp = t.data.tone.dsp0;
+  const switches = {};
   if (state.rows[1].some(Boolean)) { dsp.split["@position"] = state.split - 1; dsp.join["@position"] = state.merge - 2; }
   let n = 0;
   state.rows.forEach((row, r) => row.forEach((b, pos) => {
@@ -1825,8 +1830,19 @@ function buildHlx() {
       if (p.symbolicID === "DryThru" || p.symbolicID === "Trails") o["@trails"] = !!v;
       o[p.symbolicID === "@mic" ? "Mic" : p.symbolicID] = v;
     }
-    dsp["block" + n++] = o;
+    const key = "block" + n++;
+    dsp[key] = o;
+    if (b.fs) {
+      const saved = b.fsEntry || {}, custom = fsLabelValue(b.fs);
+      const fs = { "@fs_index": b.fs, "@fs_label": saved.native && saved.label ? saved.label : m.name.slice(0, 16),
+        "@fs_enabled": !!b.enabled, "@fs_momentary": !!saved[12], "@fs_primary": saved.primary !== false };
+      if (custom) fs["@fs_customlabel"] = custom;
+      if (saved[15]) fs["@fs_customcolor"] = saved[16];
+      fs["@fs_ledcolor"] = typeof saved.led === "number" && saved.enabled === !!b.enabled ? saved.led : PRESET.led(fwTable()[name]?.[4], !!b.enabled);
+      switches[key] = fs;
+    }
   }));
+  t.data.tone.footswitch = { dsp0: switches };
   return t;
 }
 function exportHlx() {
@@ -1856,9 +1872,9 @@ function importHlx(j, fileName) {
     state[kind + "Block"] = fb;
   }
   let skipped = 0, unknown = 0;
-  const blocks = Object.entries(dsp).filter(([k]) => /^block\d+$/.test(k)).map(([, b]) => b)
-    .sort((a, b) => (a["@position"] ?? 0) - (b["@position"] ?? 0));
-  for (const blk of blocks) {
+  const blocks = Object.entries(dsp).filter(([k]) => /^block\d+$/.test(k))
+    .sort(([, a], [, b]) => (a["@position"] ?? 0) - (b["@position"] ?? 0));
+  for (const [key, blk] of blocks) {
     const id = String(blk["@model"] || ""), stereo = !!blk["@stereo"], ms = stereo ? "Stereo" : "Mono";
     const fname = [id + ms, id.replace(/(V\d+)$/, ms + "$1"), id].find(c => byFw[c]);
     const m = fname && byFw[fname];
@@ -1870,6 +1886,15 @@ function importHlx(j, fileName) {
     b.enabled = blk["@enabled"] !== false;
     b.snap = Array(NSNAP).fill(b.enabled);
     if (blk["@no_snapshot_bypass"] === true) b.snapBypass = false;
+    const fs = tone.footswitch?.dsp0?.[key];
+    if (fs && Number.isInteger(fs["@fs_index"]) && fs["@fs_index"] >= 1 && fs["@fs_index"] <= 6) {
+      b.fs = fs["@fs_index"];
+      const custom = typeof fs["@fs_customlabel"] === "string" ? fs["@fs_customlabel"] : "";
+      b.fsEntry = { native: true, label: fs["@fs_label"] || m.name.slice(0, 16), custom, auto: !custom,
+        12: !!fs["@fs_momentary"], 13: !!custom, 15: Number.isInteger(fs["@fs_customcolor"]),
+        16: fs["@fs_customcolor"] ?? 0, primary: fs["@fs_primary"] !== false,
+        led: fs["@fs_ledcolor"], enabled: fs["@fs_enabled"] ?? b.enabled };
+    }
     for (const [k, v] of Object.entries(blk)) {
       if (k.startsWith("@") && k !== "@trails") continue;
       const p = m.params.find(q => q.symbolicID === k) || m.params.find(q => normKnob(q.symbolicID) === normKnob(k))

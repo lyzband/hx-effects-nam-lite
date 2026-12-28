@@ -14,8 +14,8 @@ Work based on main `802435f`, on branch `feat/footswitch-labels`.
 - An imported switch may contain different assignment labels. Those are retained separately until the user edits
   the switch name. The field shows the first nonautomatic imported name, preferring its saved outer text when
   present. Editing the field makes all assignments use the edited name.
-- A label equal to a known stock/real default, with no saved outer text, is treated as automatic on import. The
-  stored data cannot distinguish a user deliberately typing exactly that default from the default itself.
+- Native custom text is active only when its enable flag is set, including text equal to a model default.
+  The assignment base label is preserved independently of the editor's Real names display setting.
 - Labels stay with FS numbers. A block reassigned to another FS adopts that switch's label. When its final block,
   controller or command assignment disappears, its edited label is removed. Moving a block keeps its assignment;
   resetting knobs keeps the block's FS and imported label. Paste omits the source block's FS and imported FS text;
@@ -24,24 +24,36 @@ Work based on main `802435f`, on branch `feat/footswitch-labels`.
   without label fields remains valid. Clear resets labels. Clear all blocks retains a label only if a remaining
   Command Center command still uses that switch.
 - Live Edit treats renaming as a structural change: Apply to unit is required. It does not send guessed USB ops.
-- `.hlx` export has its existing limited scope and does not include the new FS labels; use the builder JSON or
-  direct preset send/read for this feature.
+- `.hlx` import/export includes block footswitch assignments, base labels, custom labels, momentary/primary
+  settings and saved colour metadata. Its other existing limits (snapshot states and controllers) remain.
 
 ## Data path
 
 `state.fsLabels` contains switch-wide edits, keyed 1..6. A present empty string explicitly requests automatic names.
 Imported blocks, knob controllers and commands may have `fsEntry`: the inner label, outer text, fields 12/13/15/16,
-and an `auto` marker for recognised defaults. No byte arrays are stored in these JSON fields.
+an `auto` marker, and `native` to distinguish native entries from earlier builder JSON. Native entries also
+retain the saved LED colour and enabled state; `.hlx` entries retain their primary setting. No byte arrays are stored in these JSON fields.
 
 `buildSpec()` passes these as `footswitch_labels` and `fs_entry` to `preset-core.js`. These are browser extensions
 to the existing JS/Python common spec; the Python CLI is unchanged. Without the extensions the existing encoding
 is unchanged. `restoreFsEntry()` preserves saved text/options, then applies any explicit FS override. The existing
 model IDs, routing, parameter values, snapshots, assignment ordering and LED-colour logic are retained.
 
-The label field in an entry is `11 → 5`; the existing constructors also have outer raw text at `14` and options
-at `12/13/15/16`. Outer fields are preserved rather than interpreting undocumented flags. When editing an entry
-that already contains outer text, that text is replaced too; clearing removes it. The exact role of these fields
-in the unit's Customize operation still requires an actual before/after preset capture.
+The native Customize format keeps the assignment label at `11 → 5`, enables custom text with outer `13`,
+and stores that text at outer `14`. Clearing sets `13=false` and empties `14`, without replacing the base label.
+Outer `12` is the momentary option; `15` enables custom colour and `16` stores its palette index. Saved LED output
+at `11 → 6` is retained while the assignment's enabled state matches the saved state.
+
+These fields were checked against an original HX Edit 3.82 `.hlx` (`The Flaws`) and the stock HX Effects 3.80
+serializer: function `0x280b626c` writes `14` from FS-head offset `+0x0a`, `13` from `+0x09`, `12` from `+0x08`,
+`16` from `+0x1c`, and `15` from `+0x1b`. The original file independently stores `@fs_label="FX Loop 2"` and
+`@fs_customlabel="Tonex"`, and likewise `FX Loop 1` / `Spring King`. All six original FS entries were checked
+through `.hlx` import/export and native binary encoding. This is an offline format check; device rendering is
+still controlled by the device.
+
+Earlier builder JSON without `native` migrates nonautomatic aliases from its base-label field into native custom
+text on build. Old binary presets with no custom text/enable flag and an unrecognised base label use the same
+compatibility path. Model IDs and processing parameters are unchanged.
 
 ## Offline verification
 
@@ -54,8 +66,9 @@ node tools/preset-builder/test_labels.js
 The checks use synthetic preset containers, the committed model catalogue and the actual editor functions in a
 Node VM. They exercise actual `PRESET.build()`/`parse()` encoding for default/custom names, shared block/knob FS,
 JSON/legacy JSON, import/rebuild, saved outer text/options, reset-to-automatic, reassignment/removal, movement/paste,
-Unicode/control characters, clear, commands, unchanged non-FS data and Live Edit's change detection. They do not
-prove the device accepts all strings or interprets metadata as assumed.
+Unicode/control characters, clear, commands, unchanged non-FS data, native Customize flags, `.hlx` label/colour
+round-trips, legacy migration and Live Edit's change detection. They do not
+prove the device accepts all strings or verify its selected-block screen rendering.
 
 Local browser check: Chrome at `http://127.0.0.1:8768/tools/preset-builder/`. Verified the new field appears only
 with an assigned FS, shared editing between Scream 808 and NAM, custom text unchanged by Real names, clearing to

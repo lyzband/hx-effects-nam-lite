@@ -269,15 +269,23 @@
     const set = (map, key, val) => { const p = map.pairs.find(p => p[0] === key); if (p) p[1] = val; };
     const override = Object.prototype.hasOwnProperty.call(labels || {}, f);
     if (saved) {
-      if (!override && !saved.auto && typeof saved.label === "string") set(inner, 5, rawz(saved.label));
+      if (saved.native && typeof saved.label === "string") set(inner, 5, rawz(saved.label));
       for (const k of [12, 13, 15, 16]) if (typeof saved[k] === "boolean" || typeof saved[k] === "number") set(entry, k, saved[k]);
       set(entry, 14, rawz(typeof saved.custom === "string" ? saved.custom : ""));
+      // Earlier builder JSON stored aliases in the base-label field. Migrate those
+      // aliases to Customize text while keeping the generated assignment name.
+      if (!saved.native && !saved.auto) {
+        const legacy = saved.custom || saved.label || "";
+        set(entry, 13, !!legacy);
+        set(entry, 14, rawz(legacy));
+      }
+      if (typeof saved.led === "number" && saved.enabled === inner.pairs.find(p => p[0] === 7)[1]) set(inner, 6, saved.led);
     }
     if (override) {
       const label = String(labels[f]);
-      if (label) set(inner, 5, rawz(label));
-      // A saved Customize text must not mask the new label (or the default on clear).
-      set(entry, 14, rawz(saved && saved.custom ? label : ""));
+      // Native Customize: keep the assignment's base name; enable separate custom text.
+      set(entry, 13, !!label);
+      set(entry, 14, rawz(label));
     }
     return entry;
   }
@@ -462,7 +470,7 @@
     return blob;
   }
 
-  const api = { build, parse, spans, replaceNode, setInPlace, makeBlock, encode, decodeAt, M, Raw, F };
+  const api = { build, parse, spans, replaceNode, setInPlace, makeBlock, encode, decodeAt, M, Raw, F, led };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PRESET = api;
 })(typeof self !== "undefined" ? self : this);

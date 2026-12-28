@@ -47,7 +47,7 @@ check("automatic names follow Real names; explicit labels survive both settings"
   setFsLabel(1, 'Main Drive');
   ui.realNames = false; setModels(state.build);
   let spec = buildSpec().spec, blob = PRESET.build(basePreset(), spec, fwTable());
-  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][11][5]), 'Main Drive');
+  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][14]), 'Main Drive');
   setFsLabel(1, ''); spec = buildSpec().spec;
   blob = PRESET.build(basePreset(), spec, fwTable());
   assert.equal(text(PRESET.parse(blob).body[3][8][0][0][11][5]), 'Scream 808');
@@ -60,7 +60,7 @@ check("shared FS applies one label to blocks and knob controllers", `
   setFsLabel(1, 'Twin + Drive');
   const out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body;
   assert.equal(out[3][8][0].length, 3);
-  assert.ok(out[3][8][0].every(e => text(e[11][5]) === 'Twin + Drive'));
+  assert.ok(out[3][8][0].every(e => e[13] && text(e[14]) === 'Twin + Drive'));
   assert.equal(fsLabelValue(1), 'Twin + Drive');
 `);
 check("JSON round-trip and legacy JSON preserve custom/automatic modes", `
@@ -71,9 +71,9 @@ check("JSON round-trip and legacy JSON preserve custom/automatic modes", `
   delete saved.fsLabels; assert.ok(adoptState(saved)); assert.equal(fsLabelValue(1), '');
 `);
 check("read/build preserves different imported assignment names and Customize metadata", `
-  state.rows[0][0].fsEntry = {label:'Drive original', custom:'Custom strip', 12:true, 13:true, 15:false, 16:2};
-  state.rows[0][1].fsEntry = {label:'Twin Clean', custom:'', 12:false, 13:false, 15:true, 16:0};
-  state.rows[0][0].ctl[Object.keys(state.rows[0][0].ctl)[0]].fsEntry = {label:'Drive knob', custom:''};
+  state.rows[0][0].fsEntry = {native:true, label:'Drive original', custom:'Custom strip', 12:true, 13:true, 15:false, 16:2};
+  state.rows[0][1].fsEntry = {native:true, label:'NAM A2 Lite', custom:'', 12:false, 13:false, 15:true, 16:0};
+  state.rows[0][0].ctl[Object.keys(state.rows[0][0].ctl)[0]].fsEntry = {native:true, label:byId[state.rows[0][0].model].params[0].name.slice(0,16), custom:'', 13:false};
   const first = PRESET.build(basePreset(), buildSpec().spec, fwTable());
   const before = PRESET.parse(first).body[3][8];
   loadFromBlob(first);
@@ -84,11 +84,12 @@ check("read/build preserves different imported assignment names and Customize me
 check("explicit edit replaces all imported names; clearing restores automatic names", `
   setFsLabel(1, 'Shared name');
   let out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body[3][8][0];
-  assert.ok(out.every(e => text(e[11][5]) === 'Shared name'));
+  assert.ok(out.every(e => e[13] && text(e[14]) === 'Shared name'));
   assert.equal(text(out.find(e => e[16] === 2)[14]), 'Shared name');
   setFsLabel(1, '');
   out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body[3][8][0];
-  assert.ok(out.every(e => text(e[14]) === ''));
+  assert.ok(out.every(e => !e[13] && text(e[14]) === ''));
+  assert.ok(out.some(e => text(e[11][5]) === 'Drive original'));
   assert.ok(out.some(e => text(e[11][5]) === 'NAM A2 Lite'));
 `);
 check("FS reassignment adopts target; last unassignment removes orphan label", `
@@ -122,26 +123,27 @@ check("control characters stripped; Unicode and JSON survive encoding without tr
   setFsLabel(1, '  Twin\\0\\n 클린 🎸  ');
   assert.equal(fsLabelValue(1), 'Twin 클린 🎸');
   const blob = PRESET.build(basePreset(), buildSpec().spec, fwTable());
-  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][11][5]), 'Twin 클린 🎸');
+  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][14]), 'Twin 클린 🎸');
   loadFromBlob(blob); assert.equal(fsLabelValue(1), 'Twin 클린 🎸');
 `);
 check("Clear blocks and Clear preset remove names", `
   clearBlocks(); assert.equal(Object.keys(state.fsLabels).length, 0);
   emptyEditor(); assert.equal(Object.keys(state.fsLabels).length, 0);
 `);
-check("imported default names still follow Real names after reading", `
+check("native base labels stay intact while editor automatic names follow Real names", `
   ui.realNames = true; setModels(state.build);
   state.rows[0][0] = newBlock(byFw.HD2_DistScream808Mono); assignFs(state.rows[0][0], 1);
   loadFromBlob(PRESET.build(basePreset(), buildSpec().spec, fwTable()));
   assert.equal(fsLabelValue(1), ''); assert.ok(state.rows[0][0].fsEntry.auto);
   ui.realNames = false; setModels(state.build);
   const out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body;
-  assert.equal(text(out[3][8][0][0][11][5]), 'Scream 808');
+  assert.equal(text(out[3][8][0][0][11][5]), 'Ibanez TS808');
+  assert.equal(blockDisplayName(state.rows[0][0]), 'Scream 808');
 `);
 check("Command Center labels survive read/build and are reset with the preset", `
   emptyEditor();
   state.cmds = [{src:6, type:15, vals:Array.from({length:4},()=>[0,0,3,3,0,0,0]),
-    fsEntry:{label:'My snapshot', custom:'Clean scene', 12:true, 13:false, 15:false, 16:0}}];
+    fsEntry:{native:true, label:'My snapshot', custom:'Clean scene', 12:true, 13:true, 15:false, 16:0}}];
   const first = PRESET.build(basePreset(), buildSpec().spec, fwTable()); loadFromBlob(first);
   const rebuilt = PRESET.build(basePreset(), buildSpec().spec, fwTable());
   assert.deepEqual(PRESET.parse(rebuilt).body[3][8], PRESET.parse(first).body[3][8]);
@@ -153,6 +155,53 @@ check("renaming changes only the footswitch section, not models, routing, knobs 
   setFsLabel(1, 'Twin Clean');
   const after = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body;
   delete before[3][8]; delete after[3][8]; assert.deepEqual(after,before);
+  emptyEditor();
+`);
+check("native Customize keeps the base label and uses the separate text and enable fields", `
+  const b = newBlock(byFw.HD2_FXLoopMono2); state.rows[0][0] = b; assignFs(b,1);
+  b.fsEntry = {native:true, label:'FX Loop 2', custom:'Tonex', auto:false,
+    12:false, 13:true, 15:true, 16:1, led:65408, enabled:true};
+  let blob = PRESET.build(basePreset(), buildSpec().spec, fwTable());
+  let entry = PRESET.parse(blob).body[3][8][0][0];
+  assert.equal(text(entry[11][5]), 'FX Loop 2'); assert.equal(text(entry[14]), 'Tonex');
+  assert.equal(entry[13], true); assert.equal(entry[15], true); assert.equal(entry[16],1);
+  assert.equal(entry[11][6],65408);
+  loadFromBlob(blob); assert.equal(fsLabelValue(1),'Tonex');
+  setFsLabel(1,'New Tonex');
+  entry = PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8][0][0];
+  assert.equal(text(entry[11][5]),'FX Loop 2'); assert.equal(text(entry[14]),'New Tonex');
+  setFsLabel(1,'');
+  entry = PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8][0][0];
+  assert.equal(text(entry[11][5]),'FX Loop 2'); assert.equal(entry[13],false);
+  assert.equal(text(entry[14]),''); assert.equal(entry[16],1);
+  emptyEditor();
+`);
+check("HX Edit format imports and exports independent base/custom labels and colour metadata", `
+  const nativeFs = {'@fs_index':1,'@fs_label':'FX Loop 2','@fs_customlabel':'Tonex',
+    '@fs_customcolor':1,'@fs_ledcolor':65408,'@fs_enabled':true,'@fs_momentary':false,'@fs_primary':true};
+  const native = {data:{device:HLX_DEVICE,meta:{name:'Native label fixture'},tone:{
+    dsp0:{block0:{'@model':'HD2_FXLoopMono2','@position':0,'@path':0,'@enabled':true}},
+    footswitch:{dsp0:{block0:nativeFs}}}}};
+  importHlx(native,'native.hlx');
+  assert.equal(blockDisplayName(state.rows[0][0]),'Tonex');
+  assert.deepEqual(buildHlx().data.tone.footswitch.dsp0.block0,nativeFs);
+  const blob = PRESET.build(basePreset(),buildSpec().spec,fwTable());
+  loadFromBlob(blob);
+  assert.deepEqual(buildHlx().data.tone.footswitch.dsp0.block0,nativeFs);
+  setFsLabel(1,'Renamed');
+  const out = buildHlx().data.tone;
+  assert.equal(out.footswitch.dsp0.block0['@fs_label'],'FX Loop 2');
+  assert.equal(out.footswitch.dsp0.block0['@fs_customlabel'],'Renamed');
+  assert.equal(out.dsp0.block0['@model'],'HD2_FXLoopMono2');
+  setFsLabel(1,''); assert.equal(buildHlx().data.tone.footswitch.dsp0.block0['@fs_customlabel'],undefined);
+  emptyEditor();
+`);
+check("legacy builder JSON aliases migrate to native custom text", `
+  const b = newBlock(byFw.HD2_FXLoopMono2); state.rows[0][0] = b; assignFs(b,1);
+  b.fsEntry = {label:'Tonex',custom:'',auto:false,12:false,13:false,15:false,16:0};
+  const entry = PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8][0][0];
+  assert.equal(text(entry[11][5]),buildSpec().spec.blocks[0].label);
+  assert.equal(text(entry[14]),'Tonex'); assert.equal(entry[13],true);
   emptyEditor();
 `);
 // Exercise the exact Live Edit signature/model used in production, without opening USB.

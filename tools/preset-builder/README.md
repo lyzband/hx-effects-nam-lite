@@ -112,13 +112,15 @@ while the block is on and dim while it is off. Everything below travels both way
   (including Real names). Imported assignment labels and the switch entry's saved text/options are retained until
   that FS is explicitly renamed or cleared. Save/Open JSON keeps both modes. Label edits need **Apply to unit** in
   Live edit. See [the implementation and verification notes](../../docs/footswitch-labels.md) for offline checks and
-  hardware checks still needed; the unit's character/length limits and Customize behaviour have not been measured.
+  hardware checks still needed. Names use native Customize text/enable fields; the base label and actual effect model
+  stay intact. The unit's accepted character/length limits have not been measured.
 - **Knob controllers**: under each knob, Fixed, Per snapshot (a value per snapshot: set it with the knob in each
   snapshot), EXP 1/2, FS1–6 (switches between Min and Max) or MIDI CC (with Min and Max).
 - **IR blocks** list the IRs on the unit by name (read over USB).
 
 **Save / Open** keep all of the above in a `.json` file. **Export .hlx** writes an HX Edit preset file (blocks, both
-paths, split and merge settings, snapshot names; not snapshot states or controllers), and **Open** also takes an
+paths, split and merge settings, snapshot names, block footswitch assignments/custom labels and saved colour
+metadata; not snapshot states or controllers), and **Open** also takes an
 `.hlx`. The .hlx frame is written by the page; blocks carry the firmware's model and knob names, which are HX Edit's.
 A custom effect goes into an .hlx as the stock block it took over (mono), with its own knob values.
 

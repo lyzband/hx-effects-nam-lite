@@ -638,6 +638,16 @@ function fsLabelValue(f) {
   const saved = fsAssignments(f).find(e => e && !e.auto);
   return saved ? saved.custom || saved.label : "";
 }
+function blockDisplayName(b) {
+  return (b.fs && fsLabelValue(b.fs)) || byId[b.model]?.name || b.model;
+}
+function blockEditorDetail(b, row, slot) {
+  const m = byId[b.model], custom = b.fs && fsLabelValue(b.fs);
+  return `${row ? "Path B" : "Path A"} · slot ${slot + 1} · ${m.group}` +
+    (custom ? "" : ` · ${m.fw && m.fw.build ? "added by this repo's firmware" : m.id}`) +
+    ` · ≈ ${blockLoad(b).toFixed(1)}% DSP` +
+    (isOverlay(b) ? ` · overlay effect: +${OVERLAY_SWAP}% with another overlay in the preset` : "");
+}
 function setFsLabel(f, text) {
   state.fsLabels ||= {};
   state.fsLabels[f] = cleanFsLabel(text); // Empty is an explicit request to restore automatic names.
@@ -1044,7 +1054,7 @@ function junction(kind, grid, bPath) {
 function renderSlot(b, r, s) {
   const sel = !state.sel.flow && state.sel.row === r && state.sel.slot === s;
   const m = b && byId[b.model];
-  const name = m && ((b.fs && fsLabelValue(b.fs)) || m.name);
+  const name = m && blockDisplayName(b);
   const taken = !m && !!state.rows[1 - r][s];       // the place is used by the other path
   // an empty place shows once, on path A as on the unit; its path B spot appears only while a block is dragged
   const spare = !m && !taken && r === 1;
@@ -1053,7 +1063,7 @@ function renderSlot(b, r, s) {
     id: `slot-${r}-${s}`,
     class: "cell" + (sel ? " sel" : "") + (m && !b.enabled ? " off" : "") + (full ? " full" : "") + (taken ? " taken" : "") + (spare ? " spare" : ""),
     style: `grid-column:${s + 2};grid-row:${r + 1};` + (m ? `--c:${COLORS[m.group]}` : ""),
-    title: m ? `${m.name}${b.enabled ? "" : " (bypassed)"}`
+    title: m ? `${name}${b.enabled ? "" : " (bypassed)"}`
       : taken ? `Place ${s + 1} is used on ${r ? "path A" : "path B"}`
       : spare ? `Drop here to put the block on path B at place ${s + 1}`
       : full ? `Empty: the preset has ${BLOCK_LIMIT} blocks, the most for both paths together; you can still drag a block here`
@@ -1090,10 +1100,19 @@ function refreshFsChainLabels(f) {
     if (!b || b.fs !== f) return;
     const cell = document.getElementById(`slot-${r}-${s}`);
     if (!cell) return;
-    const name = fsLabelValue(f) || byId[b.model].name;
+    const name = blockDisplayName(b);
     cell.querySelector(".nm").textContent = name;
+    cell.setAttribute("title", `${name}${b.enabled ? "" : " (bypassed)"}`);
     cell.setAttribute("aria-label", `${r ? "Path B" : "Path A"} slot ${s + 1}: ${name}${b.enabled ? "" : ", bypassed"}`);
   }));
+  if (!state.sel.flow) {
+    const { row, slot } = state.sel, b = state.rows[row][slot];
+    if (b && b.fs === f) {
+      const title = document.querySelector(".editor .ed-title .title"), sub = document.querySelector(".editor .ed-title .sub");
+      if (title) title.textContent = blockDisplayName(b);
+      if (sub) sub.textContent = blockEditorDetail(b, row, slot);
+    }
+  }
 }
 
 function renderBrowser() {
@@ -1166,9 +1185,8 @@ function renderEditor() {
   const head = el("div", { class: "ed-head" },
     el("span", { class: "ed-icon" }, icon(m.group, 24)),
     el("div", { class: "ed-title" },
-      el("span", { class: "title" }, m.name),
-      el("span", { class: "sub" }, `${where} · ${m.group} · ${m.fw && m.fw.build ? "added by this repo's firmware" : m.id} · ≈ ${blockLoad(b).toFixed(1)}% DSP` +
-        (isOverlay(b) ? ` · overlay effect: +${OVERLAY_SWAP}% with another overlay in the preset` : ""))));
+      el("span", { class: "title" }, blockDisplayName(b)),
+      el("span", { class: "sub" }, blockEditorDetail(b, row, slot))));
   if (canStereo(m) && canMono(m)) {
     head.append(el("button", { class: "pill", "aria-pressed": b.stereo ? "true" : "false",
       onclick: () => setStereo(b, !b.stereo) }, b.stereo ? "Stereo" : "Mono"));

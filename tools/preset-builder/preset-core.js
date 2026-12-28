@@ -264,7 +264,7 @@
 
   // Keep labels/Customize metadata read from the unit. An explicit switch-wide override
   // wins over every assignment; an empty override restores each assignment's default.
-  function restoreFsEntry(entry, saved, labels, f) {
+  function restoreFsEntry(entry, saved, labels, f, colours) {
     const inner = entry.pairs.find(p => p[0] === 11)[1];
     const set = (map, key, val) => { const p = map.pairs.find(p => p[0] === key); if (p) p[1] = val; };
     const override = Object.prototype.hasOwnProperty.call(labels || {}, f);
@@ -286,6 +286,12 @@
       // Native Customize: keep the assignment's base name; enable separate custom text.
       set(entry, 13, !!label);
       set(entry, 14, rawz(label));
+    }
+    if (Object.prototype.hasOwnProperty.call(colours || {}, f)) {
+      const colour = colours[f];
+      if (!Number.isInteger(colour) || colour < 0 || colour > 11) throw new Error(`footswitch ${f}: colour must be 0..11`);
+      set(entry, 15, colour !== 0);
+      set(entry, 16, colour);
     }
     return entry;
   }
@@ -334,7 +340,7 @@
         const st = (sp.states || {})[pos];
         // a looper's switch is stored off and dim whatever the block's state (every saved preset, 2026-11-22)
         const on = SHORT_LOOPERS.includes(b.model) ? false : st && st.length ? !!st[cur] : b.on !== false;
-        push(fs, +f, restoreFsEntry(footswitch(pos, b.label || m[3] || b.model, on, m[4] || "")[0], b.fs_entry, spec.footswitch_labels, f));
+        push(fs, +f, restoreFsEntry(footswitch(pos, b.label || m[3] || b.model, on, m[4] || "")[0], b.fs_entry, spec.footswitch_labels, f, spec.footswitch_colors));
       }
     }
     const knobs = [];
@@ -365,7 +371,7 @@
       for (let k = 0; k < n; k++) blob = replaceNode(blob, [10, 10, k, 2, slot], [false, cid, vals[k]]);
       push(lists, SOURCES[src], M([0, cid], [1, M([0, SOURCES[src]], [1, cc], [2, lo], [3, hi], [4, 0], [5, pos],
                                                    [6, M([28, 0], [29, ki], [41, false])], [7, 0], [13, false])]));
-      if (src.startsWith("fs")) push(fs, +src.slice(2), restoreFsEntry(fsKnob(pos, ki, label || p[0]), saved, spec.footswitch_labels, +src.slice(2)));
+      if (src.startsWith("fs")) push(fs, +src.slice(2), restoreFsEntry(fsKnob(pos, ki, label || p[0]), saved, spec.footswitch_labels, +src.slice(2), spec.footswitch_colors));
     });
     for (const [source, entries] of lists) blob = replaceNode(blob, [4, source], entries.slice().reverse());
     // Command Center commands on footswitches (sources 6..11) take the switch for themselves (see applyCommands)
@@ -373,7 +379,7 @@
       const f = +c.source - 5;
       if (f < 1 || f > 6) continue;
       if (fs.has(f)) throw new Error(`footswitch ${f}: has a block or knob and a Command Center command; give the command a switch of its own`);
-      fs.set(f, [restoreFsEntry(fsCommand(c.label || CMD_LABEL[c.type] || "Command"), c.fs_entry, spec.footswitch_labels, f)]);
+      fs.set(f, [restoreFsEntry(fsCommand(c.label || CMD_LABEL[c.type] || "Command"), c.fs_entry, spec.footswitch_labels, f, spec.footswitch_colors)]);
     }
     for (const [f, entries] of fs) {
       // field 10, in assignment order (HX Edit, 2026-11-22): the first entry 7 if it turns a block on/off, 0 if it

@@ -186,6 +186,7 @@
   .fs-label input { width: 190px; max-width: 100%; background: var(--panel-2); color: var(--text);
     border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; }
   .fs-label .hint { flex-basis: 100%; margin: 0; font-size: 11px; }
+  .fs-colour-swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--muted); border-radius: 50%; }
   .ed-opts-h { font-weight: 700; color: var(--text); text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
   .power { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line-2); background: var(--panel-2);
     display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
@@ -293,7 +294,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/spark-md5/3.0.2/spark-md5.min.js"></script>
 <!-- ?v=: change it whenever these files change, so a browser never runs an old copy beside a new page -->
-<script src="preset-core.js?v=20261228b"></script>
+<script src="preset-core.js?v=20261228c"></script>
 <script src="fw-reader.js?v=20261122b"></script>
 <script src="fw-catalog.js?v=20261214a"></script>
 <script src="real-names.js?v=20261127a"></script>
@@ -557,13 +558,14 @@ const defaultFlow = kind => ({ model: "@" + kind, stereo: false, values: Object.
 const flowValues = kind => FLOW_PARAMS[kind].map(p => state[kind + "Block"].values[p.symbolicID] ?? p.default);
 // state.cmds: Command Center, [{src 0..13, type, vals: [NSNAP][7]}] (commandCenter, below)
 let state = { name: "New Preset", device: "hfx", build: "full", rows: emptyRows(2), split: 1, merge: 10, snaps: defaultSnaps(),
-  splitBlock: defaultFlow("split"), mergeBlock: defaultFlow("merge"), cmds: [], fsLabels: {}, sel: { row: 0, slot: 0 } };
+  splitBlock: defaultFlow("split"), mergeBlock: defaultFlow("merge"), cmds: [], fsLabels: {}, fsColors: {}, sel: { row: 0, slot: 0 } };
 let ui = { group: "Distortion", query: "", realNames: true, fairCosts: true };   // every build.py build has both (2026-12-05)
 // a saved page (browser storage or a file from Save file): true if it was usable
 function adoptState(saved) {
   if (!(saved && DEVICES[saved.device] && Array.isArray(saved.rows) && (saved.rows.length === 1 || saved.rows.length === 2))) return false;
-  state = { split: 1, merge: 10, snaps: defaultSnaps(), splitBlock: defaultFlow("split"), mergeBlock: defaultFlow("merge"), cmds: [], fsLabels: {}, ...saved, sel: { row: 0, slot: 0 } };
+  state = { split: 1, merge: 10, snaps: defaultSnaps(), splitBlock: defaultFlow("split"), mergeBlock: defaultFlow("merge"), cmds: [], fsLabels: {}, fsColors: {}, ...saved, sel: { row: 0, slot: 0 } };
   state.fsLabels = Object.fromEntries(Object.entries(state.fsLabels || {}).filter(([f, label]) => /^[1-6]$/.test(f) && typeof label === "string"));
+  state.fsColors = Object.fromEntries(Object.entries(state.fsColors || {}).filter(([f, colour]) => /^[1-6]$/.test(f) && Number.isInteger(colour) && colour >= 0 && colour <= 11));
   if (!Array.isArray(state.cmds)) state.cmds = [];
   if (state.rows.length === 1) state.rows.push(Array(SLOTS).fill(null));
   if (!BUILDS[state.build]) state.build = "full";
@@ -636,6 +638,25 @@ function fsAssignments(f) {
 function pruneFsLabels() {
   state.fsLabels ||= {};
   for (const f of Object.keys(state.fsLabels)) if (!fsAssignments(+f).length) delete state.fsLabels[f];
+  state.fsColors ||= {};
+  for (const f of Object.keys(state.fsColors)) if (!fsAssignments(+f).length) delete state.fsColors[f];
+}
+// Stock 3.80 fsStompModel palette, including explicit Off (11). Swatches are previews.
+const FS_COLOURS = [
+  ["Auto", null], ["White", "#ffffff"], ["Red", "#ff0003"], ["Dark Orange", "#ff2d00"],
+  ["Light Orange", "#ff9900"], ["Yellow", "#ffff00"], ["Green", "#00ff00"], ["Turquoise", "#00ff80"],
+  ["Blue", "#0032ff"], ["Violet", "#8032ff"], ["Pink", "#ff4080"], ["Off", "#000000"]
+];
+function fsColorValue(f) {
+  if (Object.prototype.hasOwnProperty.call(state.fsColors || {}, f)) return state.fsColors[f];
+  const saved = fsAssignments(f).find(e => e && e[15]);
+  return saved && Number.isInteger(saved[16]) ? saved[16] : 0;
+}
+function setFsColor(f, colour) {
+  if (!Number.isInteger(colour) || colour < 0 || colour >= FS_COLOURS.length) return;
+  state.fsColors ||= {};
+  state.fsColors[f] = colour;
+  save();
 }
 function fsLabelValue(f) {
   if (Object.prototype.hasOwnProperty.call(state.fsLabels || {}, f)) return state.fsLabels[f];
@@ -1224,8 +1245,13 @@ function renderEditor() {
     el("input", { id: "fsLabel", type: "text", value: fsLabelValue(b.fs), placeholder: m.name.slice(0, 16),
       "aria-describedby": "fsLabelHint", oninput: e => { setFsLabel(b.fs, e.target.value); refreshFsChainLabels(b.fs); },
       onchange: e => { setFsLabel(b.fs, e.target.value); render(); } }),
+    el("label", { for: "fsColor" }, "FS LED Color"),
+    el("select", { id: "fsColor", onchange: e => { setFsColor(b.fs, +e.target.value); render(); } },
+      FS_COLOURS.map(([name], n) => el("option", { value: n, selected: fsColorValue(b.fs) === n }, name))),
+    el("span", { class: "fs-colour-swatch", "aria-hidden": "true",
+      style: `background:${FS_COLOURS[fsColorValue(b.fs)]?.[1] || "transparent"}` }),
     el("span", { id: "fsLabelHint", class: "hint" },
-      `FS${b.fs} scribble strip. Shared by all blocks and controls on this switch. Leave blank for automatic names.`)));
+      `FS${b.fs}: label and LED color are shared by all blocks and controls on this switch. Blank label / Auto color use defaults.`)));
   let params = m.params.filter(p => !p.symbolicID.match(/^@(enabled|stereo)$/) && (b.stereo || !p["stereo-only"]));
   if (isShortLooper(b)) {
     const keep = looperKnobs(b);
@@ -1523,6 +1549,7 @@ function setStereo(b, stereo) {
 }
 function emptyEditor() {
   state.fsLabels = {};
+  state.fsColors = {};
   state.rows = emptyRows(dev().rows); state.split = 1; state.merge = 10; state.snaps = defaultSnaps(); state.splitBlock = defaultFlow("split"); state.mergeBlock = defaultFlow("merge"); state.cmds = []; state.sel = { row: 0, slot: 0 }; state.unitSlot = null;
 }
 function clearAll() {
@@ -1833,11 +1860,11 @@ function buildHlx() {
     const key = "block" + n++;
     dsp[key] = o;
     if (b.fs) {
-      const saved = b.fsEntry || {}, custom = fsLabelValue(b.fs);
+      const saved = b.fsEntry || {}, custom = fsLabelValue(b.fs), colour = fsColorValue(b.fs);
       const fs = { "@fs_index": b.fs, "@fs_label": saved.native && saved.label ? saved.label : m.name.slice(0, 16),
         "@fs_enabled": !!b.enabled, "@fs_momentary": !!saved[12], "@fs_primary": saved.primary !== false };
       if (custom) fs["@fs_customlabel"] = custom;
-      if (saved[15]) fs["@fs_customcolor"] = saved[16];
+      if (colour) fs["@fs_customcolor"] = colour;
       fs["@fs_ledcolor"] = typeof saved.led === "number" && saved.enabled === !!b.enabled ? saved.led : PRESET.led(fwTable()[name]?.[4], !!b.enabled);
       switches[key] = fs;
     }
@@ -1856,6 +1883,7 @@ function exportHlx() {
 }
 function importHlx(j, fileName) {
   state.fsLabels = {};
+  state.fsColors = {};
   const otherDevice = j.data.device !== HLX_DEVICE;
   state.name = (j.data.meta && j.data.meta.name) || fileName.replace(/\.hlx$/i, "");
   state.rows = emptyRows(2);
@@ -1991,7 +2019,7 @@ function buildSpec() {
   }
   return { spec: { name: state.name || "New Preset", split: state.split, merge: state.merge,
     split_values: flowValues("split"), merge_values: flowValues("merge"), blocks, snapshots, controls, commands,
-    footswitch_labels: { ...state.fsLabels } }, problems };
+    footswitch_labels: { ...state.fsLabels }, footswitch_colors: { ...state.fsColors } }, problems };
 }
 function loadFromBlob(blob) {
   const body = PRESET.parse(blob).body, t = fwTable(), byPid = {};
@@ -2059,6 +2087,7 @@ function loadFromBlob(blob) {
   const txt = x => (x instanceof Uint8Array ? new TextDecoder().decode(x) : x && x.bytes ? new TextDecoder().decode(x.bytes) : String(x ?? "")).replace(/\0[\s\S]*$/, "");
   state.snaps = { names: Array.from({ length: NSNAP }, (_, k) => (snaps[k] && txt(snaps[k][4])) || `SNAPSHOT ${k + 1}`), cur: Math.min(NSNAP - 1, cur) };
   state.fsLabels = {};
+  state.fsColors = {};
   state.rows = rows;
   state.cmds = [];
   const sec = body[2], plainNum = x => (x && typeof x === "object" && "v" in x) ? x.v : x;
@@ -2398,6 +2427,6 @@ async function forgetFirmware() {
   }
 })();
 </script>
-<script src="live.js"></script>
+<script src="live.js?v=20261228c"></script>
 </body>
 </html>

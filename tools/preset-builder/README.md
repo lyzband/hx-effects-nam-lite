@@ -116,6 +116,10 @@ while the block is on and dim while it is off. Everything below travels both way
   stay intact. The unit's accepted character/length limits have not been measured.
 - **Knob controllers**: under each knob, Fixed, Per snapshot (a value per snapshot: set it with the knob in each
   snapshot), EXP 1/2, FS1–6 (switches between Min and Max) or MIDI CC (with Min and Max).
+- **FS LED Color**: beside FS Label, choose Auto, White, Red, Dark Orange, Light Orange, Yellow, Green,
+  Turquoise, Blue, Violet, Pink or Off from the unit's palette. The setting belongs to the FS, so shared assignments
+  use the same colour. Auto clears the custom colour. JSON and `.hlx` preserve it; Send to unit or Live edit's
+  **Apply to unit** applies it to the hardware. The small swatch is a screen preview.
 - **IR blocks** list the IRs on the unit by name (read over USB).
 
 **Save / Open** keep all of the above in a `.json` file. **Export .hlx** writes an HX Edit preset file (blocks, both

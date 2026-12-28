@@ -1,10 +1,16 @@
-# Preset Builder footswitch labels
+# Preset Builder footswitch labels and LED colours
 
 Work based on main `802435f`, on branch `feat/footswitch-labels`.
 
 ## Behaviour
 
 - Select FS1–FS6 in a block's existing On/off by row; FS Label appears directly below it.
+- FS LED Color sits beside FS Label and selects the stock palette: Auto, White, Red, Dark Orange, Light Orange,
+  Yellow, Green, Turquoise, Blue, Violet, Pink and Off. The small swatch previews the selected colour; the signal
+  chain retains its model-category colours. This controls the hardware footswitch LED, not the strip backlight.
+- Colours belong to FS numbers and share the label's reassignment/pruning rules. Save/Open JSON, browser storage,
+  native preset read/build and block `.hlx` import/export retain them. Explicit Auto clears the custom-colour flag;
+  Off is an active palette choice. Live Edit requires Apply to unit for colour changes.
 - A nonempty edited name applies to every block/knob assignment on that switch. It is independent of Real names.
 - Signal-chain blocks, their tooltips and the block editor heading display the FS label while one is set,
   updating together as it is typed; otherwise they show their model names. With a label set, the editor does not
@@ -30,6 +36,9 @@ Work based on main `802435f`, on branch `feat/footswitch-labels`.
 ## Data path
 
 `state.fsLabels` contains switch-wide edits, keyed 1..6. A present empty string explicitly requests automatic names.
+`state.fsColors` contains switch-wide palette edits, keyed 1..6: 0 requests Auto, 1..10 select colours, and 11 is Off.
+An absent key retains imported metadata. `buildSpec()` passes the map as `footswitch_colors`; the native builder
+writes only outer `15` (enabled) and `16` (index), preserving base LED colour, label, model and all other data.
 Imported blocks, knob controllers and commands may have `fsEntry`: the inner label, outer text, fields 12/13/15/16,
 an `auto` marker, and `native` to distinguish native entries from earlier builder JSON. Native entries also
 retain the saved LED colour and enabled state; `.hlx` entries retain their primary setting. No byte arrays are stored in these JSON fields.
@@ -43,6 +52,9 @@ The native Customize format keeps the assignment label at `11 → 5`, enables cu
 and stores that text at outer `14`. Clearing sets `13=false` and empties `14`, without replacing the base label.
 Outer `12` is the momentary option; `15` enables custom colour and `16` stores its palette index. Saved LED output
 at `11 → 6` is retained while the assignment's enabled state matches the saved state.
+The stock 3.80 palette names are the 16-byte entries at `0x280b6a94` (indices 0..11). Name lookup is at
+`0x280b4838`; colour lookup at `0x280b4844` handles 1..10 and returns black for Off. The original `.hlx` stores
+`@fs_customcolor` separately from `@fs_ledcolor`; selecting a custom colour therefore does not overwrite the base LED.
 
 These fields were checked against an original HX Edit 3.82 `.hlx` (`The Flaws`) and the stock HX Effects 3.80
 serializer: function `0x280b626c` writes `14` from FS-head offset `+0x0a`, `13` from `+0x09`, `12` from `+0x08`,
@@ -70,6 +82,11 @@ Unicode/control characters, clear, commands, unchanged non-FS data, native Custo
 round-trips, legacy migration and Live Edit's change detection. They do not
 prove the device accepts all strings or verify its selected-block screen rendering.
 
+The 23 checks include all twelve palette choices, shared block/knob assignments, Command Center encoding,
+colour JSON/native/HLX round-trips, explicit Auto, reassignment/pruning, and Live Edit structural change detection.
+Chrome UI was checked on a separate origin (port 8769): all choices visible, Blue and its swatch selected,
+label and colour retained on reload, Auto restored, and no console errors. No device writes were made.
+
 Local browser check: Chrome at `http://127.0.0.1:8768/tools/preset-builder/`. Verified the new field appears only
 with an assigned FS, shared editing between Scream 808 and NAM, custom text unchanged by Real names, clearing to
 the automatic placeholder, Reset retaining the name, browser reload retaining the name, and no console errors.
@@ -78,6 +95,9 @@ file selection for Open was blocked by the extension's file-URL permission. The 
 JSON round-trip are covered by Node tests, but the native browser file-picker round-trip is not verified.
 
 ## Hardware verification still needed
+
+The user confirmed device application of the native label change. LED colour selection still needs device
+verification: choose a palette colour, send/apply, check the LED ring, save/reload/read, then test Auto and Off.
 
 Back up first; use a designated test slot. No firmware rebuild is needed for these editor changes.
 

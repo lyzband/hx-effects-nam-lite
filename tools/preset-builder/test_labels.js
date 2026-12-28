@@ -1,4 +1,4 @@
-// Offline regression checks: node tools/preset-builder/test_labels.js
+// Offline FS label/colour regression checks: node tools/preset-builder/test_labels.js
 // Synthetic preset data only; no firmware, hardware, npm packages or USB writes.
 "use strict";
 const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
@@ -204,6 +204,66 @@ check("legacy builder JSON aliases migrate to native custom text", `
   assert.equal(text(entry[14]),'Tonex'); assert.equal(entry[13],true);
   emptyEditor();
 `);
+check("all native palette choices update shared assignments without replacing base LEDs or labels", `
+  const b = newBlock(byFw.HD2_FXLoopMono2); state.rows[0][0] = b; assignFs(b,1);
+  const other = newBlock(byFw.HD2_DistScream808Mono); state.rows[0][1] = other; assignFs(other,1);
+  const sid = byId[b.model].params[0].symbolicID;
+  b.ctl = {[sid]:{src:'fs1',min:0,max:1}};
+  setFsLabel(1,'Shared');
+  const before=PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body;
+  const baseline=PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body;
+  for (const e of baseline[3][8][0]) {delete e[15];delete e[16];}
+  assert.equal(FS_COLOURS.length,12);
+  for (let colour=0; colour<12; colour++) {
+    setFsColor(1,colour);
+    assert.equal(fsColorValue(1),colour);
+    const after=PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body;
+    assert.equal(after[3][8][0].length,3);
+    for (let i=0;i<3;i++) {
+      const e=after[3][8][0][i];
+      assert.equal(e[15],colour!==0); assert.equal(e[16],colour);
+      assert.equal(e[11][6],before[3][8][0][i][11][6]);
+      delete e[15];delete e[16];
+    }
+    assert.deepEqual(after,baseline);
+  }
+  setFsColor(1,12); assert.equal(fsColorValue(1),11);
+  emptyEditor();
+`);
+check("colour survives JSON, native read, and HX Edit export; explicit Auto clears imported custom colour", `
+  const b=newBlock(byFw.HD2_FXLoopMono2);state.rows[0][0]=b;assignFs(b,1);
+  setFsLabel(1,'Tonex');setFsColor(1,7);
+  assert.ok(adoptState(JSON.parse(JSON.stringify(state))));assert.equal(fsColorValue(1),7);
+  const blob=PRESET.build(basePreset(),buildSpec().spec,fwTable());loadFromBlob(blob);
+  assert.equal(fsColorValue(1),7);assert.deepEqual(Object.keys(state.fsColors),[]);
+  assert.equal(buildHlx().data.tone.footswitch.dsp0.block0['@fs_customcolor'],7);
+  const hlx=buildHlx();importHlx(hlx,'colour.hlx');assert.equal(fsColorValue(1),7);
+  setFsColor(1,0);
+  assert.equal(buildHlx().data.tone.footswitch.dsp0.block0['@fs_customcolor'],undefined);
+  const e=PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8][0][0];
+  assert.equal(e[15],false);assert.equal(e[16],0);assert.equal(e[13],true);assert.equal(text(e[14]),'Tonex');
+  emptyEditor();assert.equal(Object.keys(state.fsColors).length,0);
+`);
+check("colours follow FS ownership on reassignment, pruning, movement and paste; legacy JSON stays valid", `
+  state.rows[0][0]=newBlock(byFw.HD2_FXLoopMono2);assignFs(state.rows[0][0],1);setFsColor(1,8);
+  state.rows[0][1]=newBlock(byFw.HD2_FXLoopMono1);assignFs(state.rows[0][1],2);setFsColor(2,2);
+  moveBlock(0,0,1,2);assert.equal(fsColorValue(1),8);
+  state.sel={row:1,slot:2};copySelected();state.sel={row:0,slot:3};pasteHere();
+  assert.equal(state.rows[0][3].fs,undefined);
+  assignFs(state.rows[1][2],2);assert.equal(state.fsColors[1],undefined);assert.equal(fsColorValue(2),2);
+  const old=JSON.parse(JSON.stringify(state));delete old.fsColors;assert.ok(adoptState(old));
+  assert.equal(fsColorValue(2),0);
+  state.fsColors={1:7,2:99,3:'4',7:1};assert.ok(adoptState(JSON.parse(JSON.stringify(state))));
+  assert.equal(state.fsColors[2],undefined);assert.equal(state.fsColors[3],undefined);assert.equal(state.fsColors[7],undefined);
+  emptyEditor();
+`);
+check("Command Center colour encodes native Customize fields", `
+  state.cmds=[{src:6,type:15,vals:Array.from({length:4},()=>[0,0,3,3,0,0,0])}];
+  setFsColor(1,11);
+  const blob=PRESET.build(basePreset(),buildSpec().spec,fwTable());
+  const e=PRESET.parse(blob).body[3][8][0][0];assert.equal(e[15],true);assert.equal(e[16],11);
+  loadFromBlob(blob);assert.equal(fsColorValue(1),11);emptyEditor();
+`);
 // Exercise the exact Live Edit signature/model used in production, without opening USB.
 const live = fs.readFileSync(path.join(__dirname, "live.js"), "utf8");
 vm.runInContext(live.slice(live.indexOf("  function model() {"), live.indexOf("  // the model of a preset blob")), ctx);
@@ -223,13 +283,17 @@ check("Live Edit marks a label edit as structural and queues no live knob writes
   assert.equal(L.structural,true); assert.equal(L.why,'footswitch labels changed');
   assert.equal(L.pending.size,0);
 `);
+check("Live Edit marks a colour edit as structural and queues no live knob writes", `
+  L.base=model();L.structural=false;setFsColor(1,5);onEdit();
+  assert.equal(L.structural,true);assert.equal(L.why,'footswitch colours changed');assert.equal(L.pending.size,0);
+`);
 vm.runInContext(`(async () => {
   const json = JSON.stringify({format:FILE_FORMAT,version:1,state});
   emptyEditor();
   await importFile({name:'labels.json',text:async()=>json});
   assert.equal(fsLabelValue(1),'New live label');
-  assert.equal(state.rows[0][0].fs,1);
+  assert.equal(state.rows[0][0].fs,1);assert.equal(fsColorValue(1),5);
 })()`, ctx).then(() => {
   count++; console.log('ok  actual Open-file handler restores labels from JSON text');
-  console.log('ALL OK: ' + count + ' label regression checks');
+  console.log('ALL OK: ' + count + ' FS label/colour regression checks');
 }).catch(e => { console.error(e); process.exitCode = 1; });

@@ -240,6 +240,7 @@
       "the split's settings": state.splitBlock, "the merge's settings": state.mergeBlock,
       "the snapshot": state.snaps.cur, "snapshot names": state.snaps.names, "the firmware choice": state.build,
       "footswitches": state.rows.map(row => row.map(b => b && b.fs)),
+      "footswitch colours": state.fsColors,
       "footswitch labels": [state.fsLabels, state.rows.map(row => row.map(b => b && [b.fsEntry,
         Object.entries(b.ctl || {}).map(([sid, c]) => [sid, c.fsEntry])])), (state.cmds || []).map(c => [c.src, c.fsEntry]),
         state.rows.map(row => row.map(b => b && b.fs && !fsLabelValue(b.fs) ? byId[b.model].name.slice(0, 16) : null))],

@@ -108,12 +108,11 @@ while the block is on and dim while it is off. Everything below travels both way
   hold a block. Footswitch commands work in Stomp mode; for FS1 and FS4, set Stomp Mode Switches to 6 Swtch.
 - **Footswitch** and **MIDI CC** for a block's on/off, in its On/off by row (several blocks may share a footswitch).
 - **FS Label** appears below that row when a block has a footswitch. Type the name for the unit's scribble strip;
-  all blocks and knob controllers on that FS share an edited name. Leave it empty to use automatic model/knob names
-  (including Real names). Imported assignment labels and the switch entry's saved text/options are retained until
+  edited names are limited to 16 printable ASCII characters and shared by assignments on that FS. Leave it empty
+  to use automatic model/knob names (including Real names). Imported assignment labels and saved text/options are retained until
   that FS is explicitly renamed or cleared. Save/Open JSON keeps both modes. Label edits need **Apply to unit** in
-  Live edit. See [the implementation and verification notes](../../docs/footswitch-labels.md) for offline checks and
-  hardware checks still needed. Names use native Customize text/enable fields; the base label and actual effect model
-  stay intact. The unit's accepted character/length limits have not been measured.
+  Live edit. Names use native Customize text/enable fields; the base label and actual effect model stay intact.
+  See [the field reference and tests](../../docs/footswitch-labels.md).
 - **Knob controllers**: under each knob, Fixed, Per snapshot (a value per snapshot: set it with the knob in each
   snapshot), EXP 1/2, FS1–6 (switches between Min and Max) or MIDI CC (with Min and Max).
 - **FS LED Color**: beside FS Label, choose Auto, White, Red, Dark Orange, Light Orange, Yellow, Green,

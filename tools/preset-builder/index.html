@@ -294,7 +294,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/spark-md5/3.0.2/spark-md5.min.js"></script>
 <!-- ?v=: change it whenever these files change, so a browser never runs an old copy beside a new page -->
-<script src="preset-core.js?v=20261228c"></script>
+<script src="preset-core.js?v=20261228d"></script>
 <script src="fw-reader.js?v=20261122b"></script>
 <script src="fw-catalog.js?v=20261214a"></script>
 <script src="real-names.js?v=20261127a"></script>
@@ -564,7 +564,8 @@ let ui = { group: "Distortion", query: "", realNames: true, fairCosts: true };  
 function adoptState(saved) {
   if (!(saved && DEVICES[saved.device] && Array.isArray(saved.rows) && (saved.rows.length === 1 || saved.rows.length === 2))) return false;
   state = { split: 1, merge: 10, snaps: defaultSnaps(), splitBlock: defaultFlow("split"), mergeBlock: defaultFlow("merge"), cmds: [], fsLabels: {}, fsColors: {}, ...saved, sel: { row: 0, slot: 0 } };
-  state.fsLabels = Object.fromEntries(Object.entries(state.fsLabels || {}).filter(([f, label]) => /^[1-6]$/.test(f) && typeof label === "string"));
+  state.fsLabels = Object.fromEntries(Object.entries(state.fsLabels || {}).filter(([f, label]) => /^[1-6]$/.test(f) && typeof label === "string")
+    .map(([f, label]) => [f, cleanFsLabel(label)]));
   state.fsColors = Object.fromEntries(Object.entries(state.fsColors || {}).filter(([f, colour]) => /^[1-6]$/.test(f) && Number.isInteger(colour) && colour >= 0 && colour <= 11));
   if (!Array.isArray(state.cmds)) state.cmds = [];
   if (state.rows.length === 1) state.rows.push(Array(SLOTS).fill(null));
@@ -614,15 +615,11 @@ function save() {
 // Switch names belong to FS1..6, even though they are edited beside a block's FS picker.
 // Keep imported assignment labels separate: a shared switch can arrive with different
 // block/knob labels, which must survive until the user explicitly edits its shared name.
-const cleanFsLabel = text => String(text).replace(/[\x00-\x1f\x7f]/g, "").trim();
+const cleanFsLabel = PRESET.cleanFsLabel;
 const presetText = x => (x instanceof Uint8Array ? new TextDecoder().decode(x) : String(x ?? "")).replace(/\0[\s\S]*$/, "");
-function readFsEntry(e, defaults = []) {
-  const saved = { label: presetText(e[11][5]), custom: presetText(e[14]), native: true,
+function readFsEntry(e) {
+  const saved = { label: presetText(e[11][5]), custom: presetText(e[14]),
     led: e[11][6], enabled: e[11][7] };
-  saved.auto = !e[13];
-  if (!e[13] && !saved.custom && defaults.length && !defaults.includes(saved.label)) {
-    saved.native = false; saved.auto = false; // Presets sent by the earlier label implementation.
-  }
   for (const k of [12, 13, 15, 16]) if (typeof e[k] === "boolean" || typeof e[k] === "number") saved[k] = e[k];
   return saved;
 }
@@ -660,8 +657,27 @@ function setFsColor(f, colour) {
 }
 function fsLabelValue(f) {
   if (Object.prototype.hasOwnProperty.call(state.fsLabels || {}, f)) return state.fsLabels[f];
-  const saved = fsAssignments(f).find(e => e && (e.native ? e[13] && e.custom : !e.auto));
+  const saved = fsAssignments(f).find(e => e && e[13] && e.custom);
   return saved ? saved.custom || saved.label : "";
+}
+// Copy only switch customization to a new assignment; its base name/LED belong to its own model or knob.
+function inheritedFsEntry(f) {
+  const entries = fsAssignments(f).filter(Boolean);
+  if (!entries.length) return undefined;
+  const label = entries.find(e => e[13] && e.custom), colour = entries.find(e => e[15]);
+  return { custom: label ? label.custom : "", 13: !!label, 15: !!colour, 16: colour ? colour[16] : 0 };
+}
+// One effective representation for native builds, HLX exports and Live Edit comparisons.
+function fsEntryFor(f, saved, defaultLabel) {
+  const entry = { label: defaultLabel, custom: "", 12: false, 13: false, 15: false, 16: 0,
+    ...(saved || inheritedFsEntry(f)) };
+  if (Object.prototype.hasOwnProperty.call(state.fsLabels || {}, f)) {
+    entry.custom = cleanFsLabel(state.fsLabels[f]); entry[13] = !!entry.custom;
+  }
+  if (Object.prototype.hasOwnProperty.call(state.fsColors || {}, f)) {
+    entry[16] = state.fsColors[f]; entry[15] = entry[16] !== 0;
+  }
+  return entry;
 }
 function blockDisplayName(b) {
   return (b.fs && fsLabelValue(b.fs)) || byId[b.model]?.name || b.model;
@@ -679,7 +695,11 @@ function setFsLabel(f, text) {
   save();
 }
 function assignFs(b, f) {
-  if (b.fs !== f) delete b.fsEntry;
+  if (b.fs !== f) {
+    const inherited = f ? inheritedFsEntry(f) : undefined;
+    delete b.fsEntry;
+    if (inherited) b.fsEntry = inherited;
+  }
   b.fs = f || null;
   pruneFsLabels();
 }
@@ -1242,8 +1262,8 @@ function renderEditor() {
         oninput: e => { const v = e.target.value; b.midiCC = v === "" ? null : Math.max(0, Math.min(127, Math.round(+v))); save(); } }))));
   if (b.fs) panel.append(el("div", { class: "fs-label" },
     el("label", { for: "fsLabel" }, "FS Label"),
-    el("input", { id: "fsLabel", type: "text", value: fsLabelValue(b.fs), placeholder: m.name.slice(0, 16),
-      "aria-describedby": "fsLabelHint", oninput: e => { setFsLabel(b.fs, e.target.value); refreshFsChainLabels(b.fs); },
+    el("input", { id: "fsLabel", type: "text", maxlength: "16", value: fsLabelValue(b.fs), placeholder: m.name.slice(0, 16),
+      "aria-describedby": "fsLabelHint", oninput: e => { e.target.value = cleanFsLabel(e.target.value, false); setFsLabel(b.fs, e.target.value); refreshFsChainLabels(b.fs); },
       onchange: e => { setFsLabel(b.fs, e.target.value); render(); } }),
     el("label", { for: "fsColor" }, "FS LED Color"),
     el("select", { id: "fsColor", onchange: e => { setFsColor(b.fs, +e.target.value); render(); } },
@@ -1251,7 +1271,7 @@ function renderEditor() {
     el("span", { class: "fs-colour-swatch", "aria-hidden": "true",
       style: `background:${FS_COLOURS[fsColorValue(b.fs)]?.[1] || "transparent"}` }),
     el("span", { id: "fsLabelHint", class: "hint" },
-      `FS${b.fs}: label and LED color are shared by all blocks and controls on this switch. Blank label / Auto color use defaults.`)));
+      `FS${b.fs}: shared label (up to 16 printable ASCII characters) and LED color. Blank label / Auto color use defaults.`)));
   let params = m.params.filter(p => !p.symbolicID.match(/^@(enabled|stereo)$/) && (b.stereo || !p["stereo-only"]));
   if (isShortLooper(b)) {
     const keep = looperKnobs(b);
@@ -1366,7 +1386,11 @@ function renderCtl(b, p, id) {
       b.ctl ||= {};
       if (!src) delete b.ctl[sid];
       else if (src === "snapshots") b.ctl[sid] = { src, vals: Array(NSNAP).fill(cur()) };
-      else b.ctl[sid] = { src, min: isBool ? false : p.min, max: isBool ? true : paramMax(p, b.stereo), cc: src === "midi" ? 1 : undefined };
+      else {
+        const fsEntry = src.startsWith("fs") ? (c && c.src === src ? c.fsEntry : inheritedFsEntry(+src.slice(2))) : undefined;
+        b.ctl[sid] = { src, min: isBool ? false : p.min, max: isBool ? true : paramMax(p, b.stereo), cc: src === "midi" ? 1 : undefined };
+        if (fsEntry) b.ctl[sid].fsEntry = fsEntry;
+      }
       render();
     } }, CTL_SOURCES.map(([k, l]) => el("option", { value: k, selected: (c ? c.src : "") === k }, l)));
   const row = el("div", { class: "ctl" }, sel);
@@ -1860,11 +1884,11 @@ function buildHlx() {
     const key = "block" + n++;
     dsp[key] = o;
     if (b.fs) {
-      const saved = b.fsEntry || {}, custom = fsLabelValue(b.fs), colour = fsColorValue(b.fs);
-      const fs = { "@fs_index": b.fs, "@fs_label": saved.native && saved.label ? saved.label : m.name.slice(0, 16),
+      const saved = fsEntryFor(b.fs, b.fsEntry, m.name.slice(0, 16));
+      const fs = { "@fs_index": b.fs, "@fs_label": saved.label,
         "@fs_enabled": !!b.enabled, "@fs_momentary": !!saved[12], "@fs_primary": saved.primary !== false };
-      if (custom) fs["@fs_customlabel"] = custom;
-      if (colour) fs["@fs_customcolor"] = colour;
+      if (saved[13] && saved.custom) fs["@fs_customlabel"] = saved.custom;
+      if (saved[15]) fs["@fs_customcolor"] = saved[16];
       fs["@fs_ledcolor"] = typeof saved.led === "number" && saved.enabled === !!b.enabled ? saved.led : PRESET.led(fwTable()[name]?.[4], !!b.enabled);
       switches[key] = fs;
     }
@@ -1918,9 +1942,10 @@ function importHlx(j, fileName) {
     if (fs && Number.isInteger(fs["@fs_index"]) && fs["@fs_index"] >= 1 && fs["@fs_index"] <= 6) {
       b.fs = fs["@fs_index"];
       const custom = typeof fs["@fs_customlabel"] === "string" ? fs["@fs_customlabel"] : "";
-      b.fsEntry = { native: true, label: fs["@fs_label"] || m.name.slice(0, 16), custom, auto: !custom,
-        12: !!fs["@fs_momentary"], 13: !!custom, 15: Number.isInteger(fs["@fs_customcolor"]),
-        16: fs["@fs_customcolor"] ?? 0, primary: fs["@fs_primary"] !== false,
+      const colour = fs["@fs_customcolor"], customColour = Number.isInteger(colour) && colour >= 1 && colour <= 11;
+      b.fsEntry = { label: fs["@fs_label"] || m.name.slice(0, 16), custom,
+        12: !!fs["@fs_momentary"], 13: !!custom, 15: customColour,
+        16: customColour ? colour : 0, primary: fs["@fs_primary"] !== false,
         led: fs["@fs_ledcolor"], enabled: fs["@fs_enabled"] ?? b.enabled };
     }
     for (const [k, v] of Object.entries(blk)) {
@@ -1993,7 +2018,7 @@ function buildSpec() {
     if (!name) { problems.push(`${m ? m.name : b.model} (${r ? "path B" : "path A"} slot ${s + 1}) isn't in the ${BUILDS[state.build]}`); return; }
     const fwm = fwTable()[name];
     const blk = { pos: (r ? 12 : 1) + s, model: name, values: fwValues(m, b, fwm), on: !!b.enabled };
-    if (b.fs) { blk.footswitch = b.fs; blk.label = m.name.slice(0, 16); if (b.fsEntry) blk.fs_entry = b.fsEntry; }
+    if (b.fs) { blk.footswitch = b.fs; blk.label = m.name.slice(0, 16); blk.fs_entry = fsEntryFor(b.fs, b.fsEntry, blk.label); }
     if (b.midiCC != null) blk.midi_bypass = b.midiCC;
     if (b.snapBypass === false) blk.snapshot_bypass = false;
     else states[blk.pos] = snapOf(b).map(Boolean);
@@ -2003,7 +2028,7 @@ function buildSpec() {
       if (c.src === "snapshots") knobs.push({ pos: blk.pos, knob, values: c.vals.slice() });
       else {
         const ctl = { pos: blk.pos, knob, source: c.src, min: c.min, max: c.max, label: p.name.slice(0, 16) };
-        if (c.fsEntry) ctl.fs_entry = c.fsEntry;
+        if (c.src.startsWith("fs")) ctl.fs_entry = fsEntryFor(+c.src.slice(2), c.fsEntry, ctl.label);
         if (c.src === "midi") ctl.cc = c.cc;
         controls.push(ctl);
       }
@@ -2011,7 +2036,8 @@ function buildSpec() {
     blocks.push(blk);
   }));
   const snapshots = { current: state.snaps.cur + 1, names: state.snaps.names.map((n, k) => (n || `SNAPSHOT ${k + 1}`).slice(0, 10)), states, knobs };
-  const commands = (state.cmds || []).filter(c => c.type).map(c => ({ source: c.src, type: c.type, values: c.vals.map(v => v.slice()), fs_entry: c.fsEntry }));
+  const commands = (state.cmds || []).filter(c => c.type).map(c => ({ source: c.src, type: c.type, values: c.vals.map(v => v.slice()),
+    fs_entry: c.src >= 6 && c.src <= 11 ? fsEntryFor(c.src - 5, c.fsEntry, PRESET.commandLabel(c.type)) : undefined }));
   for (const c of commands) {
     const f = c.source - 5;
     if (f >= 1 && f <= 6 && (blocks.some(b => b.footswitch === f) || controls.some(k => k.source === "fs" + f)))
@@ -2050,8 +2076,7 @@ function loadFromBlob(blob) {
     (body[3][8] || []).forEach((sw, j) => (sw || []).forEach(e => {
       if (e[11][0] === 1 && e[11][8] === pos) {
         b.fs = j + 1;
-        const names = [m.name, m.line6Name, t[name][3], (window.REAL_NAMES || {})[t[name][3]]].filter(Boolean).map(n => n.slice(0, 16));
-        b.fsEntry = readFsEntry(e, names);
+        b.fsEntry = readFsEntry(e);
       }
     }));
     b.snap = snaps.slice(0, NSNAP).map(sn => { const x = sn[3] && sn[3][pos]; return Array.isArray(x) && typeof x[1] === "boolean" ? x[1] : b.enabled; });
@@ -2080,7 +2105,7 @@ function loadFromBlob(blob) {
       b.ctl[p.symbolicID] = { src: srcName[src], min: conv(c[2]), max: conv(c[3]), cc: src === 9 ? c[1] : undefined };
       if (src >= 3 && src <= 8) {
         const entry = ((body[3][8] || [])[src - 3] || []).find(x => x[11][0] === 2 && x[11][8] === c[5] && x[11][9] && x[11][9][29] === ki);
-        if (entry) b.ctl[p.symbolicID].fsEntry = readFsEntry(entry, [p.name.slice(0, 16)]);
+        if (entry) b.ctl[p.symbolicID].fsEntry = readFsEntry(entry);
       }
     }
   }));
@@ -2137,7 +2162,7 @@ async function loadIrList() {
 const slotLabel = n => `${Math.floor(n / 4) + 1}${"ABCD"[n % 4]}`;
 const unitSession = fn => FLASHER.irSession({ usb: navigator.usb, log: () => {} }, fn);
 // what the editor holds, to tell whether opening another preset would lose changes
-const editorSig = () => JSON.stringify([state.name, state.build, state.rows, state.snaps, state.split, state.merge, state.splitBlock, state.mergeBlock, state.cmds]);
+const editorSig = () => JSON.stringify([state.name, state.build, state.rows, state.snaps, state.split, state.merge, state.splitBlock, state.mergeBlock, state.cmds, state.fsLabels, state.fsColors]);
 
 // ---------- the unit's presets: click one and the unit switches to it, and the editor opens it ----------
 async function unitPresets() {
@@ -2427,6 +2452,6 @@ async function forgetFirmware() {
   }
 })();
 </script>
-<script src="live.js?v=20261228c"></script>
+<script src="live.js?v=20261228d"></script>
 </body>
 </html>

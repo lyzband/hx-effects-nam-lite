@@ -63,7 +63,7 @@ check("shared FS applies one label to blocks and knob controllers", `
   assert.ok(out[3][8][0].every(e => e[13] && text(e[14]) === 'Twin + Drive'));
   assert.equal(fsLabelValue(1), 'Twin + Drive');
 `);
-check("JSON round-trip and legacy JSON preserve custom/automatic modes", `
+check("JSON round-trip preserves edits; files without FS overrides remain valid", `
   const saved = JSON.parse(JSON.stringify(state));
   assert.ok(adoptState(saved)); assert.equal(fsLabelValue(1), 'Twin + Drive');
   setFsLabel(1, ''); assert.ok(adoptState(JSON.parse(JSON.stringify(state))));
@@ -71,9 +71,9 @@ check("JSON round-trip and legacy JSON preserve custom/automatic modes", `
   delete saved.fsLabels; assert.ok(adoptState(saved)); assert.equal(fsLabelValue(1), '');
 `);
 check("read/build preserves different imported assignment names and Customize metadata", `
-  state.rows[0][0].fsEntry = {native:true, label:'Drive original', custom:'Custom strip', 12:true, 13:true, 15:false, 16:2};
-  state.rows[0][1].fsEntry = {native:true, label:'NAM A2 Lite', custom:'', 12:false, 13:false, 15:true, 16:0};
-  state.rows[0][0].ctl[Object.keys(state.rows[0][0].ctl)[0]].fsEntry = {native:true, label:byId[state.rows[0][0].model].params[0].name.slice(0,16), custom:'', 13:false};
+  state.rows[0][0].fsEntry = {label:'Drive original', custom:'Custom strip', 12:true, 13:true, 15:false, 16:2};
+  state.rows[0][1].fsEntry = {label:'NAM A2 Lite', custom:'', 12:false, 13:false, 15:true, 16:0};
+  state.rows[0][0].ctl[Object.keys(state.rows[0][0].ctl)[0]].fsEntry = {label:byId[state.rows[0][0].model].params[0].name.slice(0,16), custom:'', 13:false};
   const first = PRESET.build(basePreset(), buildSpec().spec, fwTable());
   const before = PRESET.parse(first).body[3][8];
   loadFromBlob(first);
@@ -118,13 +118,17 @@ check("move retains FS name; paste omits source switch name", `
   state.sel = {row:0,slot:1}; removeSelected();
   assert.equal(state.fsLabels[2], undefined);
 `);
-check("control characters stripped; Unicode and JSON survive encoding without truncation", `
+check("edited labels are limited to 16 printable ASCII characters at input and native encoding", `
   const b = newBlock(byFw.HD2_DistRegalBassDIMono); state.rows[0][0] = b; assignFs(b, 1);
   setFsLabel(1, '  Twin\\0\\n 클린 🎸  ');
-  assert.equal(fsLabelValue(1), 'Twin 클린 🎸');
-  const blob = PRESET.build(basePreset(), buildSpec().spec, fwTable());
-  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][14]), 'Twin 클린 🎸');
-  loadFromBlob(blob); assert.equal(fsLabelValue(1), 'Twin 클린 🎸');
+  assert.equal(fsLabelValue(1), 'Twin');
+  setFsLabel(1,'A'.repeat(60)+'🎸');assert.equal(fsLabelValue(1),'A'.repeat(16));
+  const spec=buildSpec().spec;spec.footswitch_labels[1]='B'.repeat(60)+'한글';
+  const blob = PRESET.build(basePreset(), spec, fwTable());
+  assert.equal(text(PRESET.parse(blob).body[3][8][0][0][14]), 'B'.repeat(16));
+  loadFromBlob(blob);assert.equal(fsLabelValue(1),'B'.repeat(16));
+  const saved=JSON.parse(JSON.stringify(state));saved.fsLabels={1:'C'.repeat(60)+'🎸'};
+  assert.ok(adoptState(saved));assert.equal(fsLabelValue(1),'C'.repeat(16));
 `);
 check("Clear blocks and Clear preset remove names", `
   clearBlocks(); assert.equal(Object.keys(state.fsLabels).length, 0);
@@ -134,7 +138,7 @@ check("native base labels stay intact while editor automatic names follow Real n
   ui.realNames = true; setModels(state.build);
   state.rows[0][0] = newBlock(byFw.HD2_DistScream808Mono); assignFs(state.rows[0][0], 1);
   loadFromBlob(PRESET.build(basePreset(), buildSpec().spec, fwTable()));
-  assert.equal(fsLabelValue(1), ''); assert.ok(state.rows[0][0].fsEntry.auto);
+  assert.equal(fsLabelValue(1), ''); assert.equal(state.rows[0][0].fsEntry[13],false);
   ui.realNames = false; setModels(state.build);
   const out = PRESET.parse(PRESET.build(basePreset(), buildSpec().spec, fwTable())).body;
   assert.equal(text(out[3][8][0][0][11][5]), 'Ibanez TS808');
@@ -143,7 +147,7 @@ check("native base labels stay intact while editor automatic names follow Real n
 check("Command Center labels survive read/build and are reset with the preset", `
   emptyEditor();
   state.cmds = [{src:6, type:15, vals:Array.from({length:4},()=>[0,0,3,3,0,0,0]),
-    fsEntry:{native:true, label:'My snapshot', custom:'Clean scene', 12:true, 13:true, 15:false, 16:0}}];
+    fsEntry:{label:'My snapshot', custom:'Clean scene', 12:true, 13:true, 15:false, 16:0}}];
   const first = PRESET.build(basePreset(), buildSpec().spec, fwTable()); loadFromBlob(first);
   const rebuilt = PRESET.build(basePreset(), buildSpec().spec, fwTable());
   assert.deepEqual(PRESET.parse(rebuilt).body[3][8], PRESET.parse(first).body[3][8]);
@@ -159,7 +163,7 @@ check("renaming changes only the footswitch section, not models, routing, knobs 
 `);
 check("native Customize keeps the base label and uses the separate text and enable fields", `
   const b = newBlock(byFw.HD2_FXLoopMono2); state.rows[0][0] = b; assignFs(b,1);
-  b.fsEntry = {native:true, label:'FX Loop 2', custom:'Tonex', auto:false,
+  b.fsEntry = {label:'FX Loop 2', custom:'Tonex',
     12:false, 13:true, 15:true, 16:1, led:65408, enabled:true};
   let blob = PRESET.build(basePreset(), buildSpec().spec, fwTable());
   let entry = PRESET.parse(blob).body[3][8][0][0];
@@ -196,12 +200,78 @@ check("HX Edit format imports and exports independent base/custom labels and col
   setFsLabel(1,''); assert.equal(buildHlx().data.tone.footswitch.dsp0.block0['@fs_customlabel'],undefined);
   emptyEditor();
 `);
-check("legacy builder JSON aliases migrate to native custom text", `
-  const b = newBlock(byFw.HD2_FXLoopMono2); state.rows[0][0] = b; assignFs(b,1);
-  b.fsEntry = {label:'Tonex',custom:'',auto:false,12:false,13:false,15:false,16:0};
-  const entry = PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8][0][0];
-  assert.equal(text(entry[11][5]),buildSpec().spec.blocks[0].label);
-  assert.equal(text(entry[14]),'Tonex'); assert.equal(entry[13],true);
+check("unrecognized stock block and knob labels survive unchanged without becoming custom labels", `
+  emptyEditor();
+  const b=newBlock(byFw.HD2_DistMegaphoneMono);state.rows[0][0]=b;assignFs(b,1);
+  b.fsEntry={label:'Megaphone',custom:'',13:false,15:false,16:0};
+  const sid=byId[b.model].params[0].symbolicID;
+  b.ctl={[sid]:{src:'fs1',min:0,max:1,fsEntry:{label:'Unfamiliar knob',custom:'',13:false}}};
+  const blob=PRESET.build(basePreset(),buildSpec().spec,fwTable());
+  const before=PRESET.parse(blob).body[3][8];loadFromBlob(blob);
+  assert.equal(fsLabelValue(1),'');
+  const after=PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8];
+  assert.deepEqual(after,before);assert.ok(after[0].every(e=>!e[13]&&text(e[14])===''));
+  emptyEditor();
+`);
+check("label and colour edits each mark a clean editor as unsaved", `
+  const b=newBlock(byFw.HD2_FXLoopMono2);state.rows[0][0]=b;assignFs(b,1);
+  const before=editorSig();setFsLabel(1,'Tonex');assert.notEqual(editorSig(),before);
+  const labelled=editorSig();setFsColor(1,8);assert.notEqual(editorSig(),labelled);
+  emptyEditor();
+`);
+check("unchanged HLX preserves distinct per-assignment labels, colours and Auto until explicitly edited", `
+  const j=hlxFrame('Shared FS'), d=j.data.tone.dsp0;
+  const models=['HD2_FXLoopMono2','HD2_FXLoopMono1','HD2_DistScream808'];
+  const labels=['FX Loop 2','FX Loop 1','Scream 808'];
+  const original=models.map((model,i)=>({'@fs_index':1,'@fs_label':labels[i],'@fs_enabled':true,
+    '@fs_ledcolor':123+i,'@fs_momentary':false,'@fs_primary':i===0,
+    ...(i<2?{'@fs_customlabel':['Tonex','Spring King'][i],'@fs_customcolor':[8,2][i]}:{})}));
+  models.forEach((m,i)=>d['block'+i]={'@model':m,'@position':i,'@path':0,'@enabled':true});
+  j.data.tone.footswitch={dsp0:Object.fromEntries(original.map((e,i)=>['block'+i,e]))};
+  importHlx(j,'shared.hlx');
+  const out=buildHlx().data.tone.footswitch.dsp0;
+  original.forEach((entry,i)=>assert.deepEqual(out['block'+i],entry));
+  setFsLabel(1,'Shared');
+  let edited=Object.values(buildHlx().data.tone.footswitch.dsp0);
+  assert.ok(edited.every(e=>e['@fs_customlabel']==='Shared'));
+  assert.equal(edited[1]['@fs_customcolor'],2);assert.equal(edited[2]['@fs_customcolor'],undefined);
+  setFsColor(1,0);edited=Object.values(buildHlx().data.tone.footswitch.dsp0);
+  assert.ok(edited.every(e=>e['@fs_customcolor']===undefined));
+  assert.ok(edited.every(e=>e['@fs_customlabel']==='Shared'));
+  emptyEditor();
+`);
+check("HLX Auto and invalid palette indices never enable custom colour", `
+  const j=hlxFrame('Auto');
+  j.data.tone.dsp0.block0={'@model':'HD2_FXLoopMono2','@position':0,'@path':0,'@enabled':true};
+  const entry={'@fs_index':1,'@fs_label':'FX Loop 2'};j.data.tone.footswitch={dsp0:{block0:entry}};
+  for (const colour of [0,-1,12,2.5,'8',undefined]) {
+    entry['@fs_customcolor']=colour;importHlx(j,'auto.hlx');
+    const e=PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8][0][0];
+    assert.equal(e[15],false);assert.equal(e[16],0);
+    assert.equal(buildHlx().data.tone.footswitch.dsp0.block0['@fs_customcolor'],undefined);
+  }
+  emptyEditor();
+`);
+check("new block and controller inherit imported switch customization and keep it when the donor is removed", `
+  const donor=newBlock(byFw.HD2_FXLoopMono2);state.rows[0][0]=donor;assignFs(donor,1);
+  setFsLabel(1,'Tonex');setFsColor(1,8);loadFromBlob(PRESET.build(basePreset(),buildSpec().spec,fwTable()));
+  const original=state.rows[0][0].fsEntry;
+  const added=newBlock(byFw.HD2_FXLoopMono1);state.rows[0][1]=added;assignFs(added,1);
+  assert.equal(added.fsEntry.custom,'Tonex');assert.equal(added.fsEntry[16],8);
+  assert.equal(added.fsEntry.label,undefined);
+  // Exercise the actual controller picker handler with a minimal DOM, without a browser or USB.
+  globalThis.Node=class {constructor(tag){this.tag=tag;this.children=[];} setAttribute(){} addEventListener(type,fn){this['on'+type]=fn;} append(...kids){this.children.push(...kids);}};
+  document.createElement=tag=>new Node(tag);document.createTextNode=text=>String(text);
+  const p=byId[added.model].params[0], row=renderCtl(added,p,'inherit-knob');
+  row.children[0].onchange({target:{value:'fs1'}});
+  assert.equal(added.ctl[p.symbolicID].fsEntry.custom,'Tonex');
+  let out=PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8][0];
+  assert.equal(out.length,3);assert.ok(out.every(e=>e[13]&&text(e[14])==='Tonex'&&e[15]&&e[16]===8));
+  assert.equal(text(out.find(e=>e[11][0]===1&&e[11][8]===2)[11][5]),buildSpec().spec.blocks[1].label);
+  assert.equal(state.rows[0][0].fsEntry,original);
+  assignFs(state.rows[0][0],0);
+  out=PRESET.parse(PRESET.build(basePreset(),buildSpec().spec,fwTable())).body[3][8][0];
+  assert.ok(out.every(e=>e[13]&&text(e[14])==='Tonex'&&e[15]&&e[16]===8));
   emptyEditor();
 `);
 check("all native palette choices update shared assignments without replacing base LEDs or labels", `
@@ -244,7 +314,7 @@ check("colour survives JSON, native read, and HX Edit export; explicit Auto clea
   assert.equal(e[15],false);assert.equal(e[16],0);assert.equal(e[13],true);assert.equal(text(e[14]),'Tonex');
   emptyEditor();assert.equal(Object.keys(state.fsColors).length,0);
 `);
-check("colours follow FS ownership on reassignment, pruning, movement and paste; legacy JSON stays valid", `
+check("colours follow FS ownership on reassignment, pruning, movement and paste; missing override maps stay valid", `
   state.rows[0][0]=newBlock(byFw.HD2_FXLoopMono2);assignFs(state.rows[0][0],1);setFsColor(1,8);
   state.rows[0][1]=newBlock(byFw.HD2_FXLoopMono1);assignFs(state.rows[0][1],2);setFsColor(2,2);
   moveBlock(0,0,1,2);assert.equal(fsColorValue(1),8);
@@ -266,7 +336,28 @@ check("Command Center colour encodes native Customize fields", `
 `);
 // Exercise the exact Live Edit signature/model used in production, without opening USB.
 const live = fs.readFileSync(path.join(__dirname, "live.js"), "utf8");
-vm.runInContext(live.slice(live.indexOf("  function model() {"), live.indexOf("  // the model of a preset blob")), ctx);
+vm.runInContext(live.slice(live.indexOf("  function model() {"), live.indexOf("  // ---------- editor changes")), ctx);
+check("Live Edit compares applied and reread FS settings equally, including knobs and ordinary on/off changes", `
+  const b=newBlock(byFw.HD2_FXLoopMono2);state.rows[0][0]=b;assignFs(b,1);
+  const p=byId[b.model].params[0];b.ctl={[p.symbolicID]:{src:'fs1',min:0,max:1}};
+  const added=newBlock(byFw.HD2_FXLoopMono1);state.rows[0][1]=added;assignFs(added,1);
+  const compare=()=>{
+    const before=model(), blob=PRESET.build(basePreset(),buildSpec().spec,fwTable()), after=modelOf(blob).m;
+    for (const key of Object.keys(before.sigs)) assert.equal(before.sigs[key],after.sigs[key],key);
+  };
+  setFsLabel(1,'Tonex');setFsColor(1,8);compare();
+  loadFromBlob(PRESET.build(basePreset(),buildSpec().spec,fwTable()));compare();
+  state.rows[0][0].enabled=false;state.rows[0][0].snap[0]=false;compare();
+  setFsLabel(1,'');setFsColor(1,0);compare();
+  setFsColor(1,11);compare();
+  emptyEditor();
+`);
+check("Live Edit command metadata uses the same defaults before and after a native read", `
+  state.cmds=[{src:6,type:15,vals:Array.from({length:4},()=>[0,0,3,3,0,0,0])}];
+  setFsLabel(1,'Scene');setFsColor(1,10);
+  const before=model(), after=modelOf(PRESET.build(basePreset(),buildSpec().spec,fwTable())).m;
+  assert.equal(before.sig,after.sig);emptyEditor();
+`);
 check("Live Edit signature detects label changes and Real names automatic changes", `
   ui.realNames = true; setModels(state.build);
   state.rows[0][0] = newBlock(byFw.HD2_DistScream808Mono); assignFs(state.rows[0][0], 1);
@@ -287,13 +378,22 @@ check("Live Edit marks a colour edit as structural and queues no live knob write
   L.base=model();L.structural=false;setFsColor(1,5);onEdit();
   assert.equal(L.structural,true);assert.equal(L.why,'footswitch colours changed');assert.equal(L.pending.size,0);
 `);
+vm.runInContext(`var appliedBlob=PRESET.build(basePreset(),buildSpec().spec,fwTable());
+  state.unitSlot=0;
+  var readCurrent=async()=>({index:0,name:state.name,blob:appliedBlob});
+  var status=()=>{},slotName=()=> '1A';`,ctx);
+vm.runInContext(live.slice(live.indexOf("  async function afterExternal("),live.indexOf("  // ---------- Apply")),ctx);
 vm.runInContext(`(async () => {
+  await afterExternal({});
+  assert.equal(L.ready,true);assert.equal(L.outOfSync,false);assert.equal(L.structural,false);
+  assert.equal(L.pending.size,0);
   const json = JSON.stringify({format:FILE_FORMAT,version:1,state});
   emptyEditor();
   await importFile({name:'labels.json',text:async()=>json});
   assert.equal(fsLabelValue(1),'New live label');
   assert.equal(state.rows[0][0].fs,1);assert.equal(fsColorValue(1),5);
 })()`, ctx).then(() => {
-  count++; console.log('ok  actual Open-file handler restores labels from JSON text');
+  count+=2; console.log('ok  afterExternal keeps Live Edit active for its unchanged applied preset');
+  console.log('ok  actual Open-file handler restores labels from JSON text');
   console.log('ALL OK: ' + count + ' FS label/colour regression checks');
 }).catch(e => { console.error(e); process.exitCode = 1; });
